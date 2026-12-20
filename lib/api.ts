@@ -158,6 +158,7 @@ export function clearStoredSession() {
   window.localStorage.removeItem(STORAGE_KEYS.refreshToken);
   window.localStorage.removeItem(STORAGE_KEYS.user);
   window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+  window.dispatchEvent(new CustomEvent(SESSION_UPDATED_EVENT));
 }
 
 async function parseJsonBody(response: Response) {
@@ -400,6 +401,51 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
   }
 
   return (payload && 'data' in payload ? payload.data : payload) as T;
+}
+
+type PasswordRecoveryResponse = {
+  success: true;
+  data: null;
+  message: string;
+};
+
+async function passwordRecoveryRequest(
+  path: '/auth/forgot-password' | '/auth/reset-password',
+  body: { email: string } | { token: string; password: string },
+): Promise<PasswordRecoveryResponse> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
+  });
+  const payload = await parseJsonBody(response);
+
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      payload?.error?.message ?? payload?.message ?? 'Password recovery request failed',
+      payload,
+    );
+  }
+
+  if (payload?.success !== true || payload.data !== null || typeof payload.message !== 'string') {
+    throw new ApiError(502, 'Password recovery response was invalid', payload);
+  }
+
+  return {
+    success: true,
+    data: null,
+    message: payload.message,
+  };
+}
+
+export function requestPasswordReset(email: string): Promise<PasswordRecoveryResponse> {
+  return passwordRecoveryRequest('/auth/forgot-password', { email });
+}
+
+export function resetPassword(token: string, password: string): Promise<PasswordRecoveryResponse> {
+  return passwordRecoveryRequest('/auth/reset-password', { token, password });
 }
 
 export async function loginWithEmail(credentials: { email: string; password: string }) {

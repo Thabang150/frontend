@@ -2502,6 +2502,7 @@ input:focus, select:focus {
 .login-theme-toggle:focus-visible,
 .login-password-toggle:focus-visible,
 .login-mode-switch button:focus-visible,
+.login-mode-switch a:focus-visible,
 .login-submit:focus-visible {
   outline: 2px solid var(--login-focus);
   outline-offset: 3px;
@@ -2668,6 +2669,25 @@ input:focus, select:focus {
   color: oklch(0.68 0.18 25);
 }
 
+.tmtr-auth .login-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 11px 12px;
+  border-left: 2px solid var(--login-accent);
+  background: var(--login-raised);
+  color: var(--login-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.tmtr-auth .login-success svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--login-accent);
+}
+
 .login-retry {
   margin-left: auto;
   padding: 3px 1px;
@@ -2699,6 +2719,7 @@ input:focus, select:focus {
   font-size: 13px;
   font-weight: 680;
   cursor: pointer;
+  text-decoration: none;
   transition: filter 140ms ease;
 }
 
@@ -2718,7 +2739,8 @@ input:focus, select:focus {
   text-align: center;
 }
 
-.login-mode-switch button {
+.login-mode-switch button,
+.login-mode-switch a {
   padding: 3px 1px;
   border: 0;
   background: transparent;
@@ -2726,11 +2748,18 @@ input:focus, select:focus {
   font: inherit;
   font-weight: 650;
   cursor: pointer;
+  text-decoration: none;
 }
 
-.login-mode-switch button:hover {
+.login-mode-switch button:hover,
+.login-mode-switch a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.login-mode-switch button:disabled {
+  cursor: wait;
+  opacity: 0.68;
 }
 
 .login-footer {

@@ -1,11 +1,12 @@
 'use client';
 
-import { ArrowUpRight, CircleAlert, Eye, EyeOff, Moon, Sun } from 'lucide-react';
+import { ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './auth-provider';
-import { ApiError, isNetworkError } from '../lib/api';
+import { ApiError, isNetworkError, requestPasswordReset } from '../lib/api';
 
 type Theme = 'dark' | 'light';
+type AuthMode = 'login' | 'register' | 'forgot-password';
 const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-\.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9\-]*\.)+[A-Z]{2,}$/i;
 
 function getAuthErrorMessage(error: unknown, mode: 'login' | 'register') {
@@ -35,7 +36,20 @@ function getAuthErrorMessage(error: unknown, mode: 'login' | 'register') {
   return 'We could not complete sign-in. Please try again.';
 }
 
-function FloatingOrbs() {
+function getRecoveryErrorMessage(error: unknown) {
+  if (isNetworkError(error)) {
+    return 'TMTR20 could not be reached. Check your connection and try again.';
+  }
+  if (error instanceof ApiError && error.status === 429) {
+    return 'Too many requests. Please wait a few minutes before trying again.';
+  }
+  if (error instanceof ApiError && error.status >= 500) {
+    return 'TMTR20 is temporarily unavailable. Please try again shortly.';
+  }
+  return 'We could not submit your request. Please try again.';
+}
+
+export function FloatingOrbs() {
   const [burst, setBurst] = useState<{ orb: number; key: number } | null>(null);
   const burstKey = useRef(0);
   const burstTimer = useRef<number | null>(null);
@@ -86,9 +100,10 @@ export function AuthScreen({
   onRetrySession?: () => void;
 }) {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<AuthMode>('login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
+  const [recoveryMessage, setRecoveryMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [theme, setTheme] = useState<Theme>('dark');
@@ -112,8 +127,15 @@ export function AuthScreen({
     }
   }
 
+  function changeMode(nextMode: AuthMode) {
+    setMode(nextMode);
+    setError('');
+    setRecoveryMessage('');
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
 
     const email = form.email.trim();
@@ -126,23 +148,35 @@ export function AuthScreen({
       setError('Name must be between 2 and 100 characters.');
       return;
     }
-    if (form.password.length > 128 || (mode === 'register' && form.password.length < 8)) {
-      setError(mode === 'register'
-        ? 'Password must be between 8 and 128 characters.'
-        : 'Password must be 128 characters or fewer.');
+    if (
+      mode !== 'forgot-password' &&
+      (form.password.length > 128 || (mode === 'register' && form.password.length < 8))
+    ) {
+      setError(
+        mode === 'register'
+          ? 'Password must be between 8 and 128 characters.'
+          : 'Password must be 128 characters or fewer.',
+      );
       return;
     }
 
     setSubmitting(true);
 
     try {
-      if (mode === 'login') {
+      if (mode === 'forgot-password') {
+        const response = await requestPasswordReset(email);
+        setRecoveryMessage(response.message);
+      } else if (mode === 'login') {
         await login({ email, password: form.password });
       } else {
         await register({ name, email, password: form.password });
       }
     } catch (cause) {
-      setError(getAuthErrorMessage(cause, mode));
+      setError(
+        mode === 'forgot-password'
+          ? getRecoveryErrorMessage(cause)
+          : getAuthErrorMessage(cause, mode),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -184,12 +218,18 @@ export function AuthScreen({
             <div className="login-panel-heading">
               <p className="login-panel-kicker">SECURE ACCESS</p>
               <h2 id="login-title">
-                {mode === 'login' ? 'Welcome back' : 'Create your account'}
+                {mode === 'login'
+                  ? 'Welcome back'
+                  : mode === 'register'
+                    ? 'Create your account'
+                    : 'Recover your password'}
               </h2>
               <p className="login-panel-description">
                 {mode === 'login'
                   ? 'Sign in to continue to your analytics.'
-                  : 'Set up your access to TMTR20 Analytics.'}
+                  : mode === 'register'
+                    ? 'Set up your access to TMTR20 Analytics.'
+                    : 'Enter your email and we will send instructions if an account matches.'}
               </p>
             </div>
 
@@ -205,95 +245,135 @@ export function AuthScreen({
               </p>
             )}
 
-            <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
-              {mode === 'register' && (
-                <div className="login-field">
-                  <label htmlFor="tmtr20-name">Full name</label>
-                  <input
-                    id="tmtr20-name"
-                    name="name"
-                    type="text"
-                    autoComplete="name"
-                    placeholder="Your name"
-                    required
-                    minLength={2}
-                    maxLength={100}
-                    value={form.name}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, name: event.target.value }))
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="login-field">
-                <label htmlFor="tmtr20-email">Email address</label>
-                <input
-                  id="tmtr20-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@company.com"
-                  required
-                  maxLength={254}
-                  value={form.email}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, email: event.target.value }))
-                  }
-                />
-              </div>
-
-              <div className="login-field">
-                <label htmlFor="tmtr20-password">Password</label>
-                <div className="login-password-wrap">
-                  <input
-                    id="tmtr20-password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                    placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'}
-                    minLength={mode === 'register' ? 8 : undefined}
-                    maxLength={128}
-                    required
-                    value={form.password}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, password: event.target.value }))
-                    }
-                  />
-                  <button
-                    className="login-password-toggle"
-                    type="button"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    aria-pressed={showPassword}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-
-              {error && (
-                <p className="login-error" role="alert">
-                  <CircleAlert size={16} aria-hidden="true" />
-                  {error}
+            {mode === 'forgot-password' && recoveryMessage ? (
+              <div className="login-form" role="status">
+                <p className="login-success">
+                  <CircleCheck size={17} aria-hidden="true" />
+                  <span>{recoveryMessage}</span>
                 </p>
-              )}
+                <button className="login-submit" type="button" onClick={() => changeMode('login')}>
+                  <span>Return to sign in</span>
+                  <ArrowUpRight size={18} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
+                {mode === 'register' && (
+                  <div className="login-field">
+                    <label htmlFor="tmtr20-name">Full name</label>
+                    <input
+                      id="tmtr20-name"
+                      name="name"
+                      type="text"
+                      autoComplete="name"
+                      placeholder="Your name"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={form.name}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, name: event.target.value }))
+                      }
+                    />
+                  </div>
+                )}
 
-              <button className="login-submit" type="submit" disabled={submitting} aria-busy={submitting}>
-                <span>{submitting ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</span>
-                <ArrowUpRight size={18} aria-hidden="true" />
-              </button>
-            </form>
+                <div className="login-field">
+                  <label htmlFor="tmtr20-email">Email address</label>
+                  <input
+                    id="tmtr20-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    required
+                    maxLength={254}
+                    value={form.email}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, email: event.target.value }))
+                    }
+                  />
+                </div>
 
-            <p className="login-mode-switch">
-              {mode === 'login' ? 'New to TMTR20?' : 'Already have an account?'}{' '}
-              <button
-                type="button"
-                onClick={() => setMode((current) => (current === 'login' ? 'register' : 'login'))}
-              >
-                {mode === 'login' ? 'Create an account' : 'Sign in'}
-              </button>
-            </p>
+                {mode !== 'forgot-password' && (
+                  <div className="login-field">
+                    <label htmlFor="tmtr20-password">Password</label>
+                    <div className="login-password-wrap">
+                      <input
+                        id="tmtr20-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'}
+                        minLength={mode === 'register' ? 8 : undefined}
+                        maxLength={128}
+                        required
+                        value={form.password}
+                        onChange={(event) =>
+                          setForm((current) => ({ ...current, password: event.target.value }))
+                        }
+                      />
+                      <button
+                        className="login-password-toggle"
+                        type="button"
+                        onClick={() => setShowPassword((visible) => !visible)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                      >
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {error && (
+                  <p className="login-error" role="alert">
+                    <CircleAlert size={16} aria-hidden="true" />
+                    {error}
+                  </p>
+                )}
+
+                <button className="login-submit" type="submit" disabled={submitting} aria-busy={submitting}>
+                  <span>
+                    {submitting
+                      ? 'Please wait...'
+                      : mode === 'login'
+                        ? 'Sign in'
+                        : mode === 'register'
+                          ? 'Create account'
+                          : 'Send instructions'}
+                  </span>
+                  <ArrowUpRight size={18} aria-hidden="true" />
+                </button>
+              </form>
+            )}
+
+            {mode === 'login' && (
+              <p className="login-mode-switch">
+                <button type="button" disabled={submitting} onClick={() => changeMode('forgot-password')}>
+                  Forgot password?
+                </button>
+              </p>
+            )}
+            {mode !== 'forgot-password' && (
+              <p className="login-mode-switch">
+                {mode === 'login' ? 'New to TMTR20?' : 'Already have an account?'}{' '}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}
+                >
+                  {mode === 'login' ? 'Create an account' : 'Sign in'}
+                </button>
+              </p>
+            )}
+            {mode === 'forgot-password' && !recoveryMessage && (
+              <p className="login-mode-switch">
+                <button type="button" disabled={submitting} onClick={() => changeMode('login')}>
+                  Return to sign in
+                </button>
+              </p>
+            )}
           </section>
         </main>
 
