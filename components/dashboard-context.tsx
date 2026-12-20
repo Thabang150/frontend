@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Globe2, CalendarRange } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from './auth-provider';
 
@@ -79,6 +78,14 @@ const normalizeDateRange = (input: Partial<DateRange>): DateRange => {
     requestTo,
   };
 };
+
+export function createCustomDateRange(from: string, to: string): DateRange | null {
+  if (!normalizeDateValue(from) || !normalizeDateValue(to)) {
+    return null;
+  }
+
+  return normalizeDateRange({ from, to, label: 'Custom range' });
+}
 
 const defaultRange = (): DateRange => {
   const end = new Date();
@@ -231,107 +238,4 @@ export function createRangeForPreset(preset: (typeof datePresets)[number]['value
     default:
       return defaultRange();
   }
-}
-
-export function WebsiteSelector() {
-  const { websites, selectedWebsite, websiteLoading, websiteError, setWebsiteId } = useDashboard();
-
-  return (
-    <div className="toolbar-select-wrap">
-      <Globe2 size={16} />
-      <select
-        className="toolbar-select"
-        value={selectedWebsite?._id ?? ''}
-        onChange={(event) => setWebsiteId(event.target.value)}
-        aria-label="Select website"
-      >
-        {websiteLoading && <option value="">Loading websites...</option>}
-        {!websiteLoading && !websites.length && <option value="">No active websites</option>}
-        {websites.map((website) => (
-          <option key={website._id} value={website._id}>
-            {website.name}
-            {website.domain ? ` • ${website.domain}` : ''}
-          </option>
-        ))}
-      </select>
-      {websiteError && <span className="toolbar-hint error">{websiteError}</span>}
-    </div>
-  );
-}
-
-export function DateRangePicker() {
-  const { dateRange, setDateRange } = useDashboard();
-  const [customFrom, setCustomFrom] = useState(dateRange.from);
-  const [customTo, setCustomTo] = useState(dateRange.to);
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customError, setCustomError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setCustomFrom(dateRange.from);
-    setCustomTo(dateRange.to);
-  }, [dateRange]);
-
-  const applyPreset = (preset: (typeof datePresets)[number]['value']) => {
-    setCustomError(null);
-    setDateRange(createRangeForPreset(preset));
-  };
-
-  const applyCustom = () => {
-    const fromDate = normalizeDateValue(customFrom);
-    const toDate = normalizeDateValue(customTo);
-    if (!fromDate || !toDate) {
-      setCustomError('Choose valid calendar dates.');
-      return;
-    }
-
-    const nextRange = normalizeDateRange({ from: customFrom, to: customTo, label: 'Custom range' });
-    setCustomFrom(nextRange.from);
-    setCustomTo(nextRange.to);
-    setCustomError(null);
-    setDateRange(nextRange);
-  };
-
-  return (
-    <div className="date-range-picker">
-      <div className="date-range-header">
-        <CalendarRange size={15} />
-        <span>{dateRange.label}</span>
-        <span className="date-range-values">{dateRange.from} - {dateRange.to}</span>
-      </div>
-
-      <div className="date-range-presets">
-        {datePresets.map((preset) => (
-          <button
-            type="button"
-            key={preset.value}
-            className={`range-button ${dateRange.label === preset.label ? 'active' : ''}`}
-            onClick={() => applyPreset(preset.value)}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
-
-      <button type="button" className="date-range-custom-toggle" onClick={() => setCustomOpen((open) => !open)}>
-        {customOpen ? 'Hide custom dates' : 'Choose custom dates'}
-      </button>
-
-      {customOpen && (
-        <div className="date-range-custom">
-          <label>
-            <span>From</span>
-            <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
-          </label>
-          <label>
-            <span>To</span>
-            <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
-          </label>
-          <button type="button" className="secondary-button compact" onClick={applyCustom}>
-            Apply
-          </button>
-          {customError && <span className="toolbar-hint error">{customError}</span>}
-        </div>
-      )}
-    </div>
-  );
 }

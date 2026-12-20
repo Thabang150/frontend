@@ -1,0 +1,113 @@
+'use client';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useParams, usePathname } from 'next/navigation';
+import { Sidebar } from './sidebar';
+import { WorkspaceHeader } from './workspace-header';
+
+const sidebarId = 'workspace-sidebar';
+const menuButtonId = 'workspace-menu-button';
+
+export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const params = useParams<{ websiteId?: string }>();
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const wasOpen = useRef(false);
+
+  const websiteId = params?.websiteId;
+  const basePath = websiteId ? `/websites/${websiteId}` : '/websites';
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    const desktopQuery = window.matchMedia('(min-width: 901px)');
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileOpen(false);
+    };
+
+    desktopQuery.addEventListener('change', closeOnDesktop);
+    return () => desktopQuery.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) {
+      if (wasOpen.current) {
+        wasOpen.current = false;
+        document.getElementById(menuButtonId)?.focus();
+      }
+      return;
+    }
+
+    wasOpen.current = true;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const sidebar = document.getElementById(sidebarId);
+    const closeButton = sidebar?.querySelector<HTMLButtonElement>('.mobile-close');
+    closeButton?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileOpen(false);
+        return;
+      }
+
+      if (event.key !== 'Tab' || !sidebar) return;
+
+      const focusable = Array.from(
+        sidebar.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      ).filter((element) => element.getClientRects().length > 0);
+
+      if (!focusable.length) {
+        event.preventDefault();
+        sidebar.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const focusOutsideSidebar = !sidebar.contains(document.activeElement);
+
+      if (event.shiftKey && (document.activeElement === first || focusOutsideSidebar)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || focusOutsideSidebar)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileOpen]);
+
+  return (
+    <div className="route-shell">
+      <Sidebar
+        basePath={basePath}
+        pathname={pathname}
+        isOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+      />
+      {mobileOpen && (
+        <button
+          type="button"
+          className="route-backdrop"
+          aria-label="Close workspace navigation"
+          tabIndex={-1}
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+      <div className="route-content" aria-hidden={mobileOpen} inert={mobileOpen}>
+        <WorkspaceHeader onMenuClick={() => setMobileOpen(true)} menuExpanded={mobileOpen} />
+        <div className="route-page-content">{children}</div>
+      </div>
+    </div>
+  );
+}

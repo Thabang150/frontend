@@ -397,7 +397,7 @@ export default function BehaviorPage() {
                         const y = asNumber(point.y) / 10000 * 100;
                         const radius = Math.max(2, Math.min(12, asNumber(point.clicks) * 0.8 + 2));
                         return (
-                          <circle key={`${point.pagePath ?? 'page'}-${x}-${y}-${index}`} cx={x} cy={y} r={radius} fill="rgba(217,183,106,0.72)" opacity={Math.min(1, 0.25 + asNumber(point.clicks) / 25)} />
+                          <circle key={`${point.pagePath ?? 'page'}-${x}-${y}-${index}`} cx={x} cy={y} r={radius} fill="rgba(var(--color-accent-rgb),0.72)" opacity={Math.min(1, 0.25 + asNumber(point.clicks) / 25)} />
                         );
                       })}
                     </svg>

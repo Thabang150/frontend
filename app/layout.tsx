@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '../styles/tokens.css';
 import './styles.css';
 import { AuthProvider } from '../components/auth-provider';
 
