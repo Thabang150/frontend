@@ -215,7 +215,7 @@ function notifyRefreshUnavailable() {
   }
 }
 
-function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+async function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request) {
     notifyRefreshUnavailable();
     return Promise.reject(new ApiError(
@@ -225,13 +225,19 @@ function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
     ));
   }
 
-  return navigator.locks.request<T>(REFRESH_LOCK_NAME, { mode: 'exclusive' }, async () => {
-    try {
-      return await operation();
-    } catch (error) {
-      throw new RefreshOperationFailure(error);
-    }
-  }).catch((error: unknown) => {
+  try {
+    return await navigator.locks.request<Promise<T>>(
+      REFRESH_LOCK_NAME,
+      { mode: 'exclusive' },
+      async () => {
+        try {
+          return await operation();
+        } catch (error) {
+          throw new RefreshOperationFailure(error);
+        }
+      },
+    );
+  } catch (error: unknown) {
     if (error instanceof RefreshOperationFailure) {
       throw error.error;
     }
@@ -241,7 +247,7 @@ function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
       'Secure session coordination is unavailable in this browser.',
       { error: { code: REFRESH_LOCK_UNAVAILABLE_CODE } },
     );
-  });
+  }
 }
 
 async function refreshUnderLock(requestedSession: AuthSession): Promise<string | null> {
