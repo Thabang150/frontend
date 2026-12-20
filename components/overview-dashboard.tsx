@@ -720,10 +720,10 @@ export function OverviewDashboard() {
     setIntelligencePanel(loadingPanel(requestKey));
 
     if (!websiteId) {
-      setOverviewPanel(readyPanel(requestKey, null));
-      setTrafficPanel(readyPanel(requestKey, null));
-      setSourcesPanel(readyPanel(requestKey, null));
-      setIntelligencePanel(readyPanel(requestKey, null));
+      setOverviewPanel(readyPanel<WebsiteOverviewAnalytics>(requestKey, null));
+      setTrafficPanel(readyPanel<WebsiteTrafficAnalytics>(requestKey, null));
+      setSourcesPanel(readyPanel<WebsiteSourcesAnalytics>(requestKey, null));
+      setIntelligencePanel(readyPanel<WebsiteIntelligenceAnalytics>(requestKey, null));
       return () => controller.abort();
     }
 
