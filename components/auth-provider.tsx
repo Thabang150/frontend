@@ -20,9 +20,17 @@ import {
   markSessionActivity,
   refreshAccessToken,
   registerWithEmail,
+  isNetworkError,
 } from '../lib/api';
 
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'refreshing' | 'forbidden' | 'network-error';
+export type AuthStatus =
+  | 'loading'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'refreshing'
+  | 'session-expired'
+  | 'forbidden'
+  | 'network-error';
 
 export type AuthUser = {
   id?: string;
@@ -44,6 +52,10 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function isTemporaryAuthFailure(error: unknown) {
+  return isNetworkError(error) || error instanceof ApiError && (error.status === 429 || error.status >= 500);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -51,34 +63,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const session = getStoredSession();
-    if (!session.accessToken) {
+    if (!session.accessToken && !session.refreshToken) {
       setUser(null);
       setAccessToken(null);
       setStatus('unauthenticated');
       return;
     }
 
+    setStatus('refreshing');
     try {
-      const nextUser = await fetchCurrentUser();
-      setUser(nextUser ?? null);
-      setAccessToken(session.accessToken);
-      setStatus('authenticated');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        setStatus('refreshing');
-        const refreshed = await refreshAccessToken().catch(() => null);
-        if (refreshed) {
-          const reloadedUser = await fetchCurrentUser().catch(() => null);
-          setUser(reloadedUser ?? null);
-          setAccessToken(refreshed);
-          setStatus('authenticated');
+      if (!session.accessToken) {
+        const refreshedToken = await refreshAccessToken();
+        if (!refreshedToken) {
+          clearStoredSession();
+          setUser(null);
+          setAccessToken(null);
+          setStatus('session-expired');
           return;
         }
+      }
 
+      const nextUser = await fetchCurrentUser();
+      const currentSession = getStoredSession();
+      if (!nextUser || !currentSession.accessToken) {
         clearStoredSession();
         setUser(null);
         setAccessToken(null);
         setStatus('unauthenticated');
+        return;
+      }
+
+      setUser(nextUser);
+      setAccessToken(currentSession.accessToken);
+      setStatus('authenticated');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearStoredSession();
+        setUser(null);
+        setAccessToken(null);
+        setStatus(session.accessToken || session.refreshToken ? 'session-expired' : 'unauthenticated');
         return;
       }
 
@@ -87,8 +110,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const networkError = error instanceof TypeError || error instanceof Error && /fetch|network/i.test(error.message);
-      setStatus(networkError ? 'network-error' : 'unauthenticated');
+      if (isTemporaryAuthFailure(error)) {
+        setUser(null);
+        setAccessToken(getStoredSession().accessToken);
+        setStatus('network-error');
+        return;
+      }
+
+      clearStoredSession();
+      setUser(null);
+      setAccessToken(null);
+      setStatus('unauthenticated');
     }
   }, []);
 
@@ -101,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearStoredSession();
       setUser(null);
       setAccessToken(null);
-      setStatus('unauthenticated');
+      setStatus('session-expired');
     };
 
     const handleActivity = () => markSessionActivity();
@@ -113,9 +145,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const checkInactivity = () => {
       if (isSessionTimedOut()) {
         handleSessionExpired();
-        if (typeof window !== 'undefined') {
-          window.location.href = '/';
-        }
       }
     };
 
@@ -146,28 +175,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    clearStoredSession();
     setUser(null);
     setAccessToken(null);
     setStatus('unauthenticated');
-    await logoutCurrentUser();
+    await logoutCurrentUser().catch(() => undefined);
   }, []);
 
   const refreshSession = useCallback(async () => {
     try {
       const refreshedToken = await refreshAccessToken();
       if (!refreshedToken) {
+        clearStoredSession();
+        setUser(null);
+        setAccessToken(null);
+        setStatus('session-expired');
+        return false;
+      }
+
+      const nextUser = await fetchCurrentUser();
+      if (!nextUser) {
+        clearStoredSession();
+        setUser(null);
+        setAccessToken(null);
         setStatus('unauthenticated');
         return false;
       }
-      setAccessToken(refreshedToken);
+
+      setUser(nextUser);
+      setAccessToken(getStoredSession().accessToken ?? refreshedToken);
       setStatus('authenticated');
       return true;
-    } catch {
+    } catch (error) {
+      if (isTemporaryAuthFailure(error)) {
+        setStatus('network-error');
+        return false;
+      }
+
       clearStoredSession();
       setUser(null);
       setAccessToken(null);
-      setStatus('unauthenticated');
+      setStatus(error instanceof ApiError && error.status === 401 ? 'session-expired' : 'unauthenticated');
       return false;
     }
   }, []);

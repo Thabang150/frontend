@@ -17,7 +17,7 @@ function DashboardEntryRedirect() {
 }
 
 export default function HomePage() {
-  const { status, user } = useAuth();
+  const { status, user, refreshUser } = useAuth();
 
   if (status === 'loading' || status === 'refreshing') {
     return <LoadingState message="Checking your workspace..." />;
@@ -25,6 +25,23 @@ export default function HomePage() {
 
   if (status === 'authenticated' && user) {
     return <DashboardEntryRedirect />;
+  }
+
+  if (status === 'network-error') {
+    return (
+      <AuthScreen
+        sessionNotice="We could not verify your saved session because TMTR20 is unavailable. You can try again or sign in."
+        onRetrySession={() => void refreshUser()}
+      />
+    );
+  }
+
+  if (status === 'session-expired') {
+    return <AuthScreen sessionNotice="Your session expired. Please sign in again." />;
+  }
+
+  if (status === 'forbidden') {
+    return <AuthScreen sessionNotice="This account cannot access the workspace. Please contact support." />;
   }
 
   return <AuthScreen />;

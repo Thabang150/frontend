@@ -3,8 +3,37 @@
 import { ArrowUpRight, CircleAlert, Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './auth-provider';
+import { ApiError, isNetworkError } from '../lib/api';
 
 type Theme = 'dark' | 'light';
+const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-\.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9\-]*\.)+[A-Z]{2,}$/i;
+
+function getAuthErrorMessage(error: unknown, mode: 'login' | 'register') {
+  if (isNetworkError(error)) {
+    return 'TMTR20 could not be reached. Check your connection and try again.';
+  }
+
+  if (error instanceof ApiError) {
+    if (error.status === 429) return 'Too many attempts. Please wait a few minutes and try again.';
+    if (error.code === 'INVALID_CREDENTIALS' || error.status === 401) {
+      return mode === 'login' ? 'Email or password is incorrect.' : 'Unable to verify your account. Please try again.';
+    }
+    if (error.code === 'ACCOUNT_INACTIVE') {
+      return 'This account is inactive. Please contact support.';
+    }
+    if (error.code === 'EMAIL_ALREADY_REGISTERED' && mode === 'register') {
+      return 'An account with this email already exists.';
+    }
+    if (error.status >= 500) {
+      return 'TMTR20 is temporarily unavailable. Please try again shortly.';
+    }
+    if (error.code === 'VALIDATION_ERROR') {
+      return 'Check the information you entered and try again.';
+    }
+  }
+
+  return 'We could not complete sign-in. Please try again.';
+}
 
 function FloatingOrbs() {
   const [burst, setBurst] = useState<{ orb: number; key: number } | null>(null);
@@ -49,7 +78,13 @@ function FloatingOrbs() {
   );
 }
 
-export function AuthScreen() {
+export function AuthScreen({
+  sessionNotice,
+  onRetrySession,
+}: {
+  sessionNotice?: string;
+  onRetrySession?: () => void;
+}) {
   const { login, register } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
@@ -80,16 +115,34 @@ export function AuthScreen() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+
+    const email = form.email.trim();
+    const name = form.name.trim();
+    if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+      setError('Enter a valid email address of 254 characters or fewer.');
+      return;
+    }
+    if (mode === 'register' && (name.length < 2 || name.length > 100)) {
+      setError('Name must be between 2 and 100 characters.');
+      return;
+    }
+    if (form.password.length > 128 || (mode === 'register' && form.password.length < 8)) {
+      setError(mode === 'register'
+        ? 'Password must be between 8 and 128 characters.'
+        : 'Password must be 128 characters or fewer.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       if (mode === 'login') {
-        await login({ email: form.email, password: form.password });
+        await login({ email, password: form.password });
       } else {
-        await register({ name: form.name, email: form.email, password: form.password });
+        await register({ name, email, password: form.password });
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to authenticate');
+      setError(getAuthErrorMessage(cause, mode));
     } finally {
       setSubmitting(false);
     }
@@ -140,6 +193,18 @@ export function AuthScreen() {
               </p>
             </div>
 
+            {sessionNotice && (
+              <p className="login-error" role="alert">
+                <CircleAlert size={16} aria-hidden="true" />
+                <span>{sessionNotice}</span>
+                {onRetrySession && (
+                  <button className="login-retry" type="button" onClick={onRetrySession}>
+                    Try again
+                  </button>
+                )}
+              </p>
+            )}
+
             <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
               {mode === 'register' && (
                 <div className="login-field">
@@ -151,6 +216,8 @@ export function AuthScreen() {
                     autoComplete="name"
                     placeholder="Your name"
                     required
+                    minLength={2}
+                    maxLength={100}
                     value={form.name}
                     onChange={(event) =>
                       setForm((current) => ({ ...current, name: event.target.value }))
@@ -168,6 +235,7 @@ export function AuthScreen() {
                   autoComplete="email"
                   placeholder="you@company.com"
                   required
+                  maxLength={254}
                   value={form.email}
                   onChange={(event) =>
                     setForm((current) => ({ ...current, email: event.target.value }))
@@ -184,7 +252,8 @@ export function AuthScreen() {
                     type={showPassword ? 'text' : 'password'}
                     autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                     placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'}
-                    minLength={8}
+                    minLength={mode === 'register' ? 8 : undefined}
+                    maxLength={128}
                     required
                     value={form.password}
                     onChange={(event) =>
