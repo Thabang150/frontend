@@ -225,7 +225,7 @@ function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
     ));
   }
 
-  return navigator.locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, async () => {
+  return navigator.locks.request<T>(REFRESH_LOCK_NAME, { mode: 'exclusive' }, async () => {
     try {
       return await operation();
     } catch (error) {
