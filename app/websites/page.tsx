@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthGuard } from '../../components/auth-guard';
-import { DashboardProvider, useDashboard } from '../../components/dashboard-context';
+import { DashboardProvider, useDashboard, type WebsiteRecord } from '../../components/dashboard-context';
 import { LoadingState } from '../../components/loading-state';
+import { apiRequest } from '../../lib/api';
 
 function WebsiteEntryRedirect() {
   const router = useRouter();
-  const { selectedWebsite, websiteLoading } = useDashboard();
+  const { websites, selectedWebsite, websiteLoading, websiteError, refreshWebsites, setWebsiteId } = useDashboard();
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selectedWebsite?._id) {
@@ -16,8 +19,82 @@ function WebsiteEntryRedirect() {
     }
   }, [router, selectedWebsite?._id]);
 
-  if (websiteLoading || !selectedWebsite) {
+  const createWebsite = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (creating) return;
+
+    const formData = new FormData(event.currentTarget);
+    const name = String(formData.get('name') ?? '').trim();
+    const url = String(formData.get('url') ?? '').trim();
+    const timezone = String(formData.get('timezone') ?? '').trim();
+
+    if (!name) {
+      setCreateError('Website name is required.');
+      return;
+    }
+
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const website = await apiRequest<WebsiteRecord>('/websites', {
+        method: 'POST',
+        body: JSON.stringify({ name, url, timezone }),
+      });
+      if (website?._id) {
+        setWebsiteId(website._id);
+      } else {
+        await refreshWebsites();
+      }
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Unable to add website.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  if (websiteLoading) {
     return <LoadingState message="Loading your websites..." />;
+  }
+
+  if (websiteError) {
+    return (
+      <section className="analytics-empty-state">
+        <p className="eyebrow">Workspace</p>
+        <h2>Couldn&apos;t load your websites</h2>
+        <p>{websiteError}</p>
+        <button type="button" className="secondary-button" onClick={() => void refreshWebsites()}>
+          Try again
+        </button>
+      </section>
+    );
+  }
+
+  if (!websites.length) {
+    return (
+      <section className="analytics-empty-state">
+        <p className="eyebrow">Workspace</p>
+        <h2>No websites connected</h2>
+        <p>Add your first website to start collecting analytics.</p>
+        {createError && <p role="alert">{createError}</p>}
+        <form className="website-settings-form" onSubmit={createWebsite}>
+          <label className="settings-field">
+            <span>Website name</span>
+            <input name="name" required placeholder="Acme Studio" />
+          </label>
+          <label className="settings-field">
+            <span>Website URL</span>
+            <input name="url" type="url" required placeholder="https://example.com" />
+          </label>
+          <label className="settings-field">
+            <span>Timezone</span>
+            <input name="timezone" defaultValue="UTC" required />
+          </label>
+          <button type="submit" className="primary-button" disabled={creating}>
+            {creating ? 'Adding website...' : 'Add website'}
+          </button>
+        </form>
+      </section>
+    );
   }
 
   return <LoadingState message="Opening your website workspace..." />;
