@@ -1,10 +1,29 @@
 ﻿'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthScreen } from '../components/auth-screen';
 import { LoadingState } from '../components/loading-state';
 import { useAuth } from '../components/auth-provider';
+
+function AuthLoading({ message }: { message: string }) {
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem('tmtr20-auth-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
+    } catch {
+      // Theme persistence is optional when browser storage is unavailable.
+    }
+  }, []);
+
+  return (
+    <div className="tmtr-auth" data-theme={theme}>
+      <LoadingState message={message} />
+    </div>
+  );
+}
 
 function DashboardEntryRedirect() {
   const router = useRouter();
@@ -13,14 +32,14 @@ function DashboardEntryRedirect() {
     router.replace('/websites');
   }, [router]);
 
-  return <LoadingState message="Opening your workspace..." />;
+  return <AuthLoading message="Opening your workspace..." />;
 }
 
 export default function HomePage() {
   const { status, user, refreshUser } = useAuth();
 
   if (status === 'loading' || status === 'refreshing') {
-    return <LoadingState message="Checking your workspace..." />;
+    return <AuthLoading message="Checking your workspace..." />;
   }
 
   if (status === 'authenticated' && user) {

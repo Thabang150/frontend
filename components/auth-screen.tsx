@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff, Moon, Sun } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from './auth-provider';
 import { ApiError, isNetworkError, requestPasswordReset } from '../lib/api';
 
@@ -47,49 +47,6 @@ function getRecoveryErrorMessage(error: unknown) {
     return 'TMTR20 is temporarily unavailable. Please try again shortly.';
   }
   return 'We could not submit your request. Please try again.';
-}
-
-export function FloatingOrbs() {
-  const [burst, setBurst] = useState<{ orb: number; key: number } | null>(null);
-  const burstKey = useRef(0);
-  const burstTimer = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (burstTimer.current !== null) window.clearTimeout(burstTimer.current);
-    },
-    [],
-  );
-
-  function activateOrb(orb: number) {
-    if (burstTimer.current !== null) window.clearTimeout(burstTimer.current);
-    const key = ++burstKey.current;
-    setBurst({ orb, key });
-    burstTimer.current = window.setTimeout(() => {
-      setBurst((active) => (active?.key === key ? null : active));
-      burstTimer.current = null;
-    }, 600);
-  }
-
-  return (
-    <div className="login-orb-field" aria-hidden="true">
-      {Array.from({ length: 6 }, (_, index) => {
-        const orb = index + 1;
-        return (
-          <button
-            className="login-orb"
-            key={orb}
-            type="button"
-            tabIndex={-1}
-            aria-label="Interact with background light"
-            onClick={() => activateOrb(orb)}
-          >
-            {burst?.orb === orb && <span key={burst.key} className="login-orb-ripple" />}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 export function AuthScreen({
@@ -184,7 +141,6 @@ export function AuthScreen({
 
   return (
     <div className="tmtr-auth" data-theme={theme}>
-      <FloatingOrbs />
       <div className="login-layout">
         <header className="login-header">
           <div className="login-wordmark" aria-label="TMTR20 Analytics">
@@ -206,24 +162,16 @@ export function AuthScreen({
         </header>
 
         <main className="login-main">
-          <section className="login-copy" aria-labelledby="login-headline">
-            <p className="login-eyebrow">BUSINESS INTELLIGENCE</p>
-            <h1 id="login-headline">Clarity behind every decision.</h1>
-            <p className="login-description">
-              Understand your digital performance. Identify opportunities. Make better decisions.
-            </p>
-          </section>
-
           <section className="login-panel" aria-labelledby="login-title">
             <div className="login-panel-heading">
               <p className="login-panel-kicker">SECURE ACCESS</p>
-              <h2 id="login-title">
+              <h1 id="login-title">
                 {mode === 'login'
                   ? 'Welcome back'
                   : mode === 'register'
                     ? 'Create your account'
                     : 'Recover your password'}
-              </h2>
+              </h1>
               <p className="login-panel-description">
                 {mode === 'login'
                   ? 'Sign in to continue to your analytics.'

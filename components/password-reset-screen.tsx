@@ -4,7 +4,6 @@ import { ArrowUpRight, CircleAlert, CircleCheck, Moon, Sun } from 'lucide-react'
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, clearStoredSession, isNetworkError, resetPassword } from '../lib/api';
-import { FloatingOrbs } from './auth-screen';
 
 type Theme = 'dark' | 'light';
 
@@ -117,7 +116,6 @@ export function PasswordResetScreen() {
 
   return (
     <div className="tmtr-auth" data-theme={theme}>
-      <FloatingOrbs />
       <div className="login-layout">
         <header className="login-header">
           <div className="login-wordmark" aria-label="TMTR20 Analytics">
@@ -139,18 +137,10 @@ export function PasswordResetScreen() {
         </header>
 
         <main className="login-main">
-          <section className="login-copy" aria-labelledby="reset-copy-title">
-            <p className="login-eyebrow">ACCOUNT SECURITY</p>
-            <h1 id="reset-copy-title">Secure access, restored.</h1>
-            <p className="login-description">
-              Choose a new password to regain access to your TMTR20 analytics workspace.
-            </p>
-          </section>
-
           <section className="login-panel" aria-labelledby="reset-title">
             <div className="login-panel-heading">
               <p className="login-panel-kicker">SECURE ACCESS</p>
-              <h2 id="reset-title">{successMessage ? 'Password updated' : 'Choose a new password'}</h2>
+              <h1 id="reset-title">{successMessage ? 'Password updated' : 'Choose a new password'}</h1>
               <p className="login-panel-description">
                 {successMessage
                   ? 'Your password has been changed. Sign in with your new password to continue.'
