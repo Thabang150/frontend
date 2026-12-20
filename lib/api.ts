@@ -409,6 +409,143 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
   return (payload && 'data' in payload ? payload.data : payload) as T;
 }
 
+export type AnalyticsDateRange = {
+  startDate: string;
+  endDate: string;
+};
+
+export type WebsiteAnalyticsPeriod = AnalyticsDateRange;
+
+export type WebsiteOverviewAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  visitors: number;
+  sessions: number;
+  pageViews: number;
+  pagesPerSession: number;
+  averageSessionDurationSeconds: number;
+  conversions: number;
+  conversionRate: number;
+  conversionBreakdown: Record<string, number>;
+};
+
+export type WebsiteTrafficPoint = {
+  date: string;
+  visitors: number;
+  sessions: number;
+  pageViews: number;
+};
+
+export type WebsiteTrafficAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  summary: Pick<WebsiteOverviewAnalytics, 'visitors' | 'sessions' | 'pageViews'>;
+  trend: WebsiteTrafficPoint[];
+};
+
+export type WebsiteSourceAnalytics = {
+  source: string;
+  medium: string;
+  campaign: string;
+  content: string;
+  term: string;
+  referralDomain: string;
+  sourceCategory: string;
+  sessions: number;
+  visitors: number;
+};
+
+export type WebsiteSourcesAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  sources: WebsiteSourceAnalytics[];
+};
+
+export type WebsiteAnalyticsFinding = {
+  id: string;
+  severity: 'low' | 'medium' | 'high';
+  title: string;
+  message: string;
+  scope: Record<string, string>;
+  evidence: Array<Record<string, number | string>>;
+  recommendationId: string;
+};
+
+export type WebsiteIntelligenceAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  comparison: WebsiteAnalyticsPeriod & { available: boolean };
+  totals: {
+    sessions: number;
+    visitors: number;
+    conversions: number;
+    convertingSessions: number;
+    conversionRate: number;
+    averageEngagementTimeMs: number;
+    averageScrollDepthPercent: number;
+  };
+  rows: Array<Record<string, unknown>>;
+  exitPages: Array<Record<string, unknown>>;
+  insights: {
+    problems: WebsiteAnalyticsFinding[];
+    opportunities: WebsiteAnalyticsFinding[];
+    trends: WebsiteAnalyticsFinding[];
+    anomalies: WebsiteAnalyticsFinding[];
+    recommendations: Array<{ id: string }>;
+  };
+};
+
+type WebsiteAnalyticsEndpoint = 'overview' | 'traffic' | 'sources' | 'intelligence';
+
+function websiteAnalyticsPath(
+  websiteId: string,
+  endpoint: WebsiteAnalyticsEndpoint,
+  range: AnalyticsDateRange,
+) {
+  const query = new URLSearchParams({
+    startDate: range.startDate,
+    endDate: range.endDate,
+  });
+  return `/websites/${encodeURIComponent(websiteId)}/${endpoint}?${query.toString()}`;
+}
+
+function websiteAnalyticsRequest<T>(
+  websiteId: string,
+  endpoint: WebsiteAnalyticsEndpoint,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return apiRequest<T>(websiteAnalyticsPath(websiteId, endpoint, range), { signal });
+}
+
+export function getWebsiteOverview(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteOverviewAnalytics>(websiteId, 'overview', range, signal);
+}
+
+export function getWebsiteTraffic(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteTrafficAnalytics>(websiteId, 'traffic', range, signal);
+}
+
+export function getWebsiteSources(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteSourcesAnalytics>(websiteId, 'sources', range, signal);
+}
+
+export function getWebsiteIntelligence(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteIntelligenceAnalytics>(websiteId, 'intelligence', range, signal);
+}
+
 type PasswordRecoveryResponse = {
   success: true;
   data: null;
