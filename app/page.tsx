@@ -36,6 +36,12 @@ export default function HomePage() {
     );
   }
 
+  if (status === 'refresh-unavailable') {
+    return (
+      <AuthScreen sessionNotice="This browser cannot securely refresh your saved session across tabs. Please sign in again." />
+    );
+  }
+
   if (status === 'session-expired') {
     return <AuthScreen sessionNotice="Your session expired. Please sign in again." />;
   }

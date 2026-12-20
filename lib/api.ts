@@ -3,6 +3,10 @@
 const LAST_ACTIVITY_KEY = 'tmtr20_last_activity';
 export const SESSION_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const AUTH_REQUEST_TIMEOUT_MS = 15_000;
+const REFRESH_LOCK_NAME = 'tmtr20-auth-refresh';
+export const REFRESH_LOCK_UNAVAILABLE_CODE = 'REFRESH_LOCK_UNAVAILABLE';
+export const SESSION_UPDATED_EVENT = 'tmtr20:session-updated';
+export const REFRESH_UNAVAILABLE_EVENT = 'tmtr20:refresh-unavailable';
 
 export function markSessionActivity() {
   if (typeof window === 'undefined') return;
@@ -79,6 +83,7 @@ const STORAGE_KEYS = {
   refreshToken: 'tmtr20_refresh_token',
   user: 'tmtr20_user',
 };
+export const AUTH_SESSION_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
 let sessionRevision = 0;
 
@@ -131,6 +136,19 @@ export function setStoredSession(tokens: Partial<AuthSession>) {
       window.localStorage.removeItem(STORAGE_KEYS.user);
     }
   }
+
+  window.dispatchEvent(new CustomEvent(SESSION_UPDATED_EVENT));
+}
+
+async function setStoredSessionWithRefreshLock(tokens: AuthSession) {
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    await navigator.locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, () => {
+      setStoredSession(tokens);
+    });
+    return;
+  }
+
+  setStoredSession(tokens);
 }
 
 export function clearStoredSession() {
@@ -153,25 +171,85 @@ async function parseJsonBody(response: Response) {
   }
 }
 
-let refreshPromise: Promise<string | null> | null = null;
-let sessionExpiryNotified = false;
-
 function isSameSession(expected: Pick<AuthSession, 'accessToken' | 'refreshToken'>) {
   const current = getStoredSession();
   return current.accessToken === expected.accessToken && current.refreshToken === expected.refreshToken;
 }
 
-function expireStoredSession(expected?: Pick<AuthSession, 'accessToken' | 'refreshToken'>) {
-  if (expected && !isSameSession(expected)) return;
+export function clearStoredSessionIfMatches(expected: Pick<AuthSession, 'accessToken' | 'refreshToken'>) {
+  if (!isSameSession(expected)) return false;
   clearStoredSession();
+  return true;
+}
+
+function expireStoredSession(expected?: Pick<AuthSession, 'accessToken' | 'refreshToken'>) {
+  if (expected && !clearStoredSessionIfMatches(expected)) return;
+  if (!expected) clearStoredSession();
   if (sessionExpiryNotified) return;
   sessionExpiryNotified = true;
   notifySessionExpired();
 }
 
-export async function refreshAccessToken(): Promise<string | null> {
+function getReusableAccessToken(latest: AuthSession, previous: AuthSession) {
+  const latestUserId = latest.user?.id;
+  const previousUserId = previous.user?.id;
+  if (
+    !latest.accessToken ||
+    !latest.refreshToken ||
+    typeof latestUserId !== 'string' ||
+    latestUserId !== previousUserId
+  ) {
+    return null;
+  }
+  return latest.accessToken;
+}
+
+class RefreshOperationFailure {
+  constructor(readonly error: unknown) {}
+}
+
+function notifyRefreshUnavailable() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(REFRESH_UNAVAILABLE_EVENT));
+  }
+}
+
+function requestRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) {
+    notifyRefreshUnavailable();
+    return Promise.reject(new ApiError(
+      503,
+      'This browser cannot safely coordinate session refresh across tabs.',
+      { error: { code: REFRESH_LOCK_UNAVAILABLE_CODE } },
+    ));
+  }
+
+  return navigator.locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, async () => {
+    try {
+      return await operation();
+    } catch (error) {
+      throw new RefreshOperationFailure(error);
+    }
+  }).catch((error: unknown) => {
+    if (error instanceof RefreshOperationFailure) {
+      throw error.error;
+    }
+    notifyRefreshUnavailable();
+    throw new ApiError(
+      503,
+      'Secure session coordination is unavailable in this browser.',
+      { error: { code: REFRESH_LOCK_UNAVAILABLE_CODE } },
+    );
+  });
+}
+
+async function refreshUnderLock(requestedSession: AuthSession): Promise<string | null> {
   const currentSession = getStoredSession();
   if (!currentSession.refreshToken) return null;
+
+  if (currentSession.refreshToken !== requestedSession.refreshToken) {
+    return getReusableAccessToken(currentSession, requestedSession);
+  }
 
   if (isSessionTimedOut()) {
     expireStoredSession(currentSession);
@@ -179,56 +257,90 @@ export async function refreshAccessToken(): Promise<string | null> {
   }
 
   const refreshRevision = sessionRevision;
-  if (!refreshPromise) {
-    refreshPromise = (async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ refreshToken: currentSession.refreshToken }),
-          signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
-        });
+  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: currentSession.refreshToken }),
+    signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
+  });
 
-        const payload = await parseJsonBody(response);
-        if (!response.ok) {
-          throw new ApiError(response.status, payload?.error?.message ?? payload?.message ?? 'Session refresh failed', payload);
-        }
+  const payload = await parseJsonBody(response);
+  if (!response.ok) {
+    const error = new ApiError(
+      response.status,
+      payload?.error?.message ?? payload?.message ?? 'Session refresh failed',
+      payload,
+    );
 
-        const data = payload?.data ?? payload;
-        const nextAccessToken = data?.accessToken;
-        const nextRefreshToken = data?.refreshToken;
-
-        if (typeof nextAccessToken !== 'string' || typeof nextRefreshToken !== 'string') {
-          throw new ApiError(502, 'Session refresh response was invalid', payload);
-        }
-
-        if (
-          sessionRevision !== refreshRevision ||
-          getStoredSession().refreshToken !== currentSession.refreshToken
-        ) {
-          return null;
-        }
-
-        setStoredSession({
-          accessToken: nextAccessToken,
-          refreshToken: nextRefreshToken,
-          user: data?.user ?? currentSession.user,
-        });
-        return nextAccessToken;
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          expireStoredSession(currentSession);
-        }
-        throw error instanceof Error ? error : new Error('Session refresh failed');
-      } finally {
-        refreshPromise = null;
+    if (response.status === 401) {
+      const latestSession = getStoredSession();
+      if (latestSession.refreshToken !== currentSession.refreshToken) {
+        return getReusableAccessToken(latestSession, currentSession);
       }
-    })();
+      expireStoredSession(currentSession);
+    }
+
+    throw error;
   }
 
-  return refreshPromise;
+  const data = payload?.data ?? payload;
+  const nextAccessToken = data?.accessToken;
+  const nextRefreshToken = data?.refreshToken;
+  if (typeof nextAccessToken !== 'string' || typeof nextRefreshToken !== 'string') {
+    throw new ApiError(502, 'Session refresh response was invalid', payload);
+  }
+
+  const latestSession = getStoredSession();
+  if (
+    sessionRevision !== refreshRevision ||
+    latestSession.refreshToken !== currentSession.refreshToken
+  ) {
+    return getReusableAccessToken(latestSession, currentSession);
+  }
+
+  setStoredSession({
+    accessToken: nextAccessToken,
+    refreshToken: nextRefreshToken,
+    user: data?.user ?? currentSession.user,
+  });
+  return nextAccessToken;
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+let refreshPromiseToken: string | null = null;
+let sessionExpiryNotified = false;
+
+export function refreshAccessToken(): Promise<string | null> {
+  const requestedSession = getStoredSession();
+  if (!requestedSession.refreshToken) return Promise.resolve(null);
+
+  if (isSessionTimedOut()) {
+    expireStoredSession(requestedSession);
+    return Promise.resolve(null);
+  }
+
+  if (refreshPromise) {
+    if (refreshPromiseToken === requestedSession.refreshToken) return refreshPromise;
+    return refreshPromise.catch(() => null).then(() => {
+      const latestSession = getStoredSession();
+      if (latestSession.refreshToken !== requestedSession.refreshToken) {
+        return getReusableAccessToken(latestSession, requestedSession);
+      }
+      return refreshAccessToken();
+    });
+  }
+
+  const promiseToken = requestedSession.refreshToken;
+  let pendingRefresh: Promise<string | null>;
+  pendingRefresh = requestRefreshLock(() => refreshUnderLock(requestedSession)).finally(() => {
+    if (refreshPromise === pendingRefresh) {
+      refreshPromise = null;
+      refreshPromiseToken = null;
+    }
+  });
+  refreshPromise = pendingRefresh;
+  refreshPromiseToken = promiseToken;
+  return pendingRefresh;
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}, retry = false): Promise<T> {
@@ -236,7 +348,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
   const accessToken = session.accessToken;
 
   if (isSessionTimedOut()) {
-    expireStoredSession();
+    expireStoredSession(session);
     throw new ApiError(401, 'Your session has expired due to inactivity. Please sign in again.', { code: 'SESSION_EXPIRED' });
   }
 
@@ -259,6 +371,14 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
 
     const refreshablePath = !['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'].includes(path);
     if (response.status === 401 && !retry && session.refreshToken && refreshablePath) {
+      const latestSession = getStoredSession();
+      if (
+        latestSession.accessToken &&
+        (latestSession.accessToken !== session.accessToken || latestSession.refreshToken !== session.refreshToken)
+      ) {
+        return apiRequest<T>(path, options, true);
+      }
+
       try {
         const refreshedToken = await refreshAccessToken();
         if (refreshedToken) {
@@ -288,7 +408,11 @@ export async function loginWithEmail(credentials: { email: string; password: str
     body: JSON.stringify(credentials),
   });
 
-  setStoredSession({ accessToken: payload.accessToken, refreshToken: payload.refreshToken, user: payload.user });
+  await setStoredSessionWithRefreshLock({
+    accessToken: payload.accessToken,
+    refreshToken: payload.refreshToken,
+    user: payload.user,
+  });
   sessionExpiryNotified = false;
   return payload;
 }
@@ -299,35 +423,57 @@ export async function registerWithEmail(credentials: { name: string; email: stri
     body: JSON.stringify(credentials),
   });
 
-  setStoredSession({ accessToken: payload.accessToken, refreshToken: payload.refreshToken, user: payload.user });
+  await setStoredSessionWithRefreshLock({
+    accessToken: payload.accessToken,
+    refreshToken: payload.refreshToken,
+    user: payload.user,
+  });
   sessionExpiryNotified = false;
   return payload;
 }
 
+async function revokeRefreshToken(refreshToken: string) {
+  const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+    signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    const payload = await parseJsonBody(response);
+    throw new ApiError(
+      response.status,
+      payload?.error?.message ?? payload?.message ?? 'Logout request failed',
+      payload,
+    );
+  }
+}
+
 export async function logoutCurrentUser() {
-  const session = getStoredSession();
-  try {
+  let refreshTokenToRevoke: string | null = null;
+  const clearAndRevoke = async () => {
+    const session = getStoredSession();
+    refreshTokenToRevoke = session.refreshToken;
     clearStoredSession();
-    if (session.refreshToken) {
-      const response = await fetch(`${API_BASE_URL}/auth/logout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: session.refreshToken }),
-        signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        const payload = await parseJsonBody(response);
-        throw new ApiError(
-          response.status,
-          payload?.error?.message ?? payload?.message ?? 'Logout request failed',
-          payload,
-        );
-      }
+    if (refreshTokenToRevoke) await revokeRefreshToken(refreshTokenToRevoke);
+  };
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      await navigator.locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, clearAndRevoke);
+    } else {
+      await clearAndRevoke();
     }
   } catch {
-    // Server-side revocation is best effort; local logout must still complete.
-  } finally {
+    const token = refreshTokenToRevoke ?? getStoredSession().refreshToken;
     clearStoredSession();
+    if (token && !refreshTokenToRevoke) {
+      try {
+        await revokeRefreshToken(token);
+      } catch {
+        // Local logout remains complete if server-side revocation is unavailable.
+      }
+    }
   }
 }
 

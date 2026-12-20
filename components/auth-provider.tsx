@@ -6,12 +6,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import {
   ApiError,
-  clearStoredSession,
+  clearStoredSessionIfMatches,
+  AUTH_SESSION_STORAGE_KEYS,
   fetchCurrentUser,
   getStoredSession,
   isSessionTimedOut,
@@ -19,8 +21,11 @@ import {
   logoutCurrentUser,
   markSessionActivity,
   refreshAccessToken,
+  REFRESH_LOCK_UNAVAILABLE_CODE,
+  REFRESH_UNAVAILABLE_EVENT,
   registerWithEmail,
   isNetworkError,
+  SESSION_UPDATED_EVENT,
 } from '../lib/api';
 
 export type AuthStatus =
@@ -30,7 +35,8 @@ export type AuthStatus =
   | 'refreshing'
   | 'session-expired'
   | 'forbidden'
-  | 'network-error';
+  | 'network-error'
+  | 'refresh-unavailable';
 
 export type AuthUser = {
   id?: string;
@@ -60,9 +66,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const lastStorageSession = useRef<{ accessToken: string | null; refreshToken: string | null } | null>(null);
+
+  const syncFromStoredSession = useCallback((emptyStatus: AuthStatus = 'unauthenticated') => {
+    const session = getStoredSession();
+    setUser(session.user as AuthUser | null);
+    setAccessToken(session.accessToken);
+
+    if (session.accessToken && session.refreshToken && session.user) {
+      setStatus('authenticated');
+    } else if (!session.accessToken && !session.refreshToken) {
+      setStatus(emptyStatus);
+    } else {
+      setStatus('refreshing');
+    }
+
+    return session;
+  }, []);
+
+  const syncIfSessionExists = useCallback(() => {
+    const session = getStoredSession();
+    if (!session.accessToken && !session.refreshToken) return session;
+    setUser(session.user as AuthUser | null);
+    setAccessToken(session.accessToken);
+    return session;
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const session = getStoredSession();
+    let sessionBeingVerified = session;
     if (!session.accessToken && !session.refreshToken) {
       setUser(null);
       setAccessToken(null);
@@ -75,18 +107,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!session.accessToken) {
         const refreshedToken = await refreshAccessToken();
         if (!refreshedToken) {
-          clearStoredSession();
+          const currentSession = getStoredSession();
+          if (
+            currentSession.accessToken !== session.accessToken ||
+            currentSession.refreshToken !== session.refreshToken
+          ) {
+            syncIfSessionExists();
+            return;
+          }
+          clearStoredSessionIfMatches(session);
           setUser(null);
           setAccessToken(null);
           setStatus('session-expired');
           return;
         }
+        sessionBeingVerified = getStoredSession();
       }
 
       const nextUser = await fetchCurrentUser();
       const currentSession = getStoredSession();
+      if (
+        currentSession.accessToken !== sessionBeingVerified.accessToken ||
+        currentSession.refreshToken !== sessionBeingVerified.refreshToken
+      ) {
+        syncIfSessionExists();
+        return;
+      }
+
       if (!nextUser || !currentSession.accessToken) {
-        clearStoredSession();
+        clearStoredSessionIfMatches(sessionBeingVerified);
         setUser(null);
         setAccessToken(null);
         setStatus('unauthenticated');
@@ -97,8 +146,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAccessToken(currentSession.accessToken);
       setStatus('authenticated');
     } catch (error) {
+      if (error instanceof ApiError && error.code === REFRESH_LOCK_UNAVAILABLE_CODE) {
+        syncFromStoredSession('refresh-unavailable');
+        setStatus('refresh-unavailable');
+        return;
+      }
+
       if (error instanceof ApiError && error.status === 401) {
-        clearStoredSession();
+        const currentSession = getStoredSession();
+        if (
+          currentSession.accessToken !== sessionBeingVerified.accessToken ||
+          currentSession.refreshToken !== sessionBeingVerified.refreshToken
+        ) {
+          syncIfSessionExists();
+          return;
+        }
+        clearStoredSessionIfMatches(sessionBeingVerified);
         setUser(null);
         setAccessToken(null);
         setStatus(session.accessToken || session.refreshToken ? 'session-expired' : 'unauthenticated');
@@ -106,23 +169,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (error instanceof ApiError && error.status === 403) {
+        const currentSession = getStoredSession();
+        if (
+          currentSession.accessToken !== sessionBeingVerified.accessToken ||
+          currentSession.refreshToken !== sessionBeingVerified.refreshToken
+        ) {
+          syncIfSessionExists();
+          return;
+        }
         setStatus('forbidden');
         return;
       }
 
       if (isTemporaryAuthFailure(error)) {
+        const currentSession = getStoredSession();
+        if (
+          currentSession.accessToken !== sessionBeingVerified.accessToken ||
+          currentSession.refreshToken !== sessionBeingVerified.refreshToken
+        ) {
+          syncIfSessionExists();
+          return;
+        }
         setUser(null);
-        setAccessToken(getStoredSession().accessToken);
+        setAccessToken(currentSession.accessToken);
         setStatus('network-error');
         return;
       }
 
-      clearStoredSession();
+      const currentSession = getStoredSession();
+      if (
+        currentSession.accessToken !== sessionBeingVerified.accessToken ||
+        currentSession.refreshToken !== sessionBeingVerified.refreshToken
+      ) {
+        syncIfSessionExists();
+        return;
+      }
+      clearStoredSessionIfMatches(sessionBeingVerified);
       setUser(null);
       setAccessToken(null);
       setStatus('unauthenticated');
     }
-  }, []);
+  }, [syncFromStoredSession, syncIfSessionExists]);
 
   useEffect(() => {
     void refreshUser();
@@ -130,10 +217,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleSessionExpired = () => {
-      clearStoredSession();
       setUser(null);
       setAccessToken(null);
       setStatus('session-expired');
+    };
+
+    const handleSessionUpdated = () => {
+      syncFromStoredSession();
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && !AUTH_SESSION_STORAGE_KEYS.includes(event.key)) return;
+      const session = getStoredSession();
+      if (
+        lastStorageSession.current?.accessToken === session.accessToken &&
+        lastStorageSession.current?.refreshToken === session.refreshToken
+      ) {
+        return;
+      }
+      lastStorageSession.current = {
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+      };
+
+      if (session.accessToken || session.refreshToken) {
+        setUser(session.user as AuthUser | null);
+        setAccessToken(session.accessToken);
+        setStatus('refreshing');
+        void refreshUser();
+      } else {
+        setUser(null);
+        setAccessToken(null);
+        setStatus('unauthenticated');
+      }
+    };
+
+    const handleRefreshUnavailable = () => {
+      setStatus('refresh-unavailable');
     };
 
     const handleActivity = () => markSessionActivity();
@@ -141,10 +261,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     activityEvents.forEach((eventName) => window.addEventListener(eventName, handleActivity, { passive: true }));
     window.addEventListener('tmtr20:session-expired', handleSessionExpired);
+    window.addEventListener(SESSION_UPDATED_EVENT, handleSessionUpdated);
+    window.addEventListener(REFRESH_UNAVAILABLE_EVENT, handleRefreshUnavailable);
+    window.addEventListener('storage', handleStorage);
 
     const checkInactivity = () => {
+      const session = getStoredSession();
       if (isSessionTimedOut()) {
-        handleSessionExpired();
+        if (clearStoredSessionIfMatches(session)) {
+          handleSessionExpired();
+        } else {
+          syncIfSessionExists();
+        }
       }
     };
 
@@ -154,9 +282,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       activityEvents.forEach((eventName) => window.removeEventListener(eventName, handleActivity));
       window.removeEventListener('tmtr20:session-expired', handleSessionExpired);
+      window.removeEventListener(SESSION_UPDATED_EVENT, handleSessionUpdated);
+      window.removeEventListener(REFRESH_UNAVAILABLE_EVENT, handleRefreshUnavailable);
+      window.removeEventListener('storage', handleStorage);
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [refreshUser, syncFromStoredSession, syncIfSessionExists]);
 
   const login = useCallback(async (credentials: { email: string; password: string }) => {
     const payload = await loginWithEmail(credentials);
@@ -179,22 +310,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(null);
     setStatus('unauthenticated');
     await logoutCurrentUser().catch(() => undefined);
+    setUser(null);
+    setAccessToken(null);
+    setStatus('unauthenticated');
   }, []);
 
   const refreshSession = useCallback(async () => {
+    const session = getStoredSession();
+    let sessionBeingVerified = session;
     try {
       const refreshedToken = await refreshAccessToken();
       if (!refreshedToken) {
-        clearStoredSession();
+        const currentSession = getStoredSession();
+        if (
+          currentSession.accessToken !== session.accessToken ||
+          currentSession.refreshToken !== session.refreshToken
+        ) {
+          syncIfSessionExists();
+          return false;
+        }
+        clearStoredSessionIfMatches(session);
         setUser(null);
         setAccessToken(null);
         setStatus('session-expired');
         return false;
       }
 
+      sessionBeingVerified = getStoredSession();
       const nextUser = await fetchCurrentUser();
+      const currentSession = getStoredSession();
+      if (
+        currentSession.accessToken !== sessionBeingVerified.accessToken ||
+        currentSession.refreshToken !== sessionBeingVerified.refreshToken
+      ) {
+        syncIfSessionExists();
+        return false;
+      }
+
       if (!nextUser) {
-        clearStoredSession();
+        clearStoredSessionIfMatches(sessionBeingVerified);
         setUser(null);
         setAccessToken(null);
         setStatus('unauthenticated');
@@ -202,22 +356,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setUser(nextUser);
-      setAccessToken(getStoredSession().accessToken ?? refreshedToken);
+      setAccessToken(currentSession.accessToken ?? refreshedToken);
       setStatus('authenticated');
       return true;
     } catch (error) {
+      if (error instanceof ApiError && error.code === REFRESH_LOCK_UNAVAILABLE_CODE) {
+        syncFromStoredSession('refresh-unavailable');
+        setStatus('refresh-unavailable');
+        return false;
+      }
+
+      const currentSession = getStoredSession();
+      if (
+        currentSession.accessToken !== sessionBeingVerified.accessToken ||
+        currentSession.refreshToken !== sessionBeingVerified.refreshToken
+      ) {
+        syncIfSessionExists();
+        return false;
+      }
+
       if (isTemporaryAuthFailure(error)) {
         setStatus('network-error');
         return false;
       }
 
-      clearStoredSession();
+      clearStoredSessionIfMatches(sessionBeingVerified);
       setUser(null);
       setAccessToken(null);
       setStatus(error instanceof ApiError && error.status === 401 ? 'session-expired' : 'unauthenticated');
       return false;
     }
-  }, []);
+  }, [syncFromStoredSession, syncIfSessionExists]);
 
   const value = useMemo<AuthContextValue>(
     () => ({ status, user, accessToken, login, register, logout, refreshSession, refreshUser }),
