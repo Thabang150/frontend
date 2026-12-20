@@ -166,7 +166,7 @@ export default function WebsiteSettingsPage() {
           <section className="panel-block website-settings-panel">
             <div className="panel-heading-row"><div><p className="eyebrow">Tracking information</p><h3>Read-only website record</h3></div><LockKeyhole size={16} className="panel-icon" /></div>
             <div className="readonly-settings-grid">
-              <div><span>Tracking ID</span><strong>{selectedWebsite.trackingId ? `tmtr_${selectedWebsite.trackingId}` : 'Not available'}</strong></div>
+              <div><span>Tracking ID</span><strong>{selectedWebsite.trackingId || 'Not available'}</strong></div>
               <div><span>Domain</span><strong>{selectedWebsite.domain || 'Not available'}</strong></div>
               <div><span>Current URL</span><strong>{selectedWebsite.url || 'Not available'}</strong></div>
             </div>

@@ -10,7 +10,7 @@ const asDisplayValue = (value?: string | null) => (typeof value === 'string' && 
 
 const makeTrackerSnippet = (trackingId?: string) => {
   if (!trackingId || !trackingId.trim()) return '';
-  return `<script src="https://tmtr20-web-tracker.onrender.com/tracker.js" data-site-id="tmtr_${trackingId.trim()}" defer></script>`;
+  return `<script src="https://tmtr20-web-tracker.onrender.com/tracker.js" data-site-id="${trackingId.trim()}" defer></script>`;
 };
 
 const buildDebugUrl = (websiteUrl?: string) => {
@@ -173,7 +173,7 @@ export default function TrackingSettingsPage() {
                 <div className="panel-heading-row">
                   <div>
                     <p className="eyebrow">Tracking ID</p>
-                    <h3>{hasTrackingId ? `tmtr_${trackerId}` : 'Not available'}</h3>
+                    <h3>{hasTrackingId ? trackerId : 'Not available'}</h3>
                   </div>
                   <button type="button" className="secondary-button compact" onClick={() => void copiedTrackingId()} disabled={!trackerId}>
                     <Copy size={15} />

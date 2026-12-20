@@ -113,7 +113,7 @@ export default function RootLayout({
         {children}
         <Script
           src="https://tmtr20-web-tracker.onrender.com/tracker.js"
-          data-site-id="tmtr_${installationWebsite.trackingId}"
+          data-site-id="${installationWebsite.trackingId}"
           strategy="afterInteractive"
         />
       </body>
@@ -410,7 +410,7 @@ export default function RootLayout({
                   </button>
                 </div>
                 <p className="modal-copy">The generated site ID is:</p>
-                <code className="tracking-id">tmtr_{installationWebsite.trackingId}</code>
+                <code className="tracking-id">{installationWebsite.trackingId}</code>
                 <button className="secondary-button modal-done" onClick={() => { setShowAdd(false); setInstallationWebsite(null); }} type="button">
                   Done
                 </button>
