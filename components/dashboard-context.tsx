@@ -61,12 +61,11 @@ const normalizeDateValue = (value: string | null | undefined) => {
 };
 
 const normalizeDateRange = (input: Partial<DateRange>): DateRange => {
-  const fallback = defaultRange();
   const fromDate = normalizeDateValue(input.from);
   const toDate = normalizeDateValue(input.to);
 
   if (!fromDate || !toDate) {
-    return fallback;
+    return defaultRange();
   }
 
   const start = fromDate.getTime() <= toDate.getTime() ? input.from! : input.to!;
