@@ -1,24 +1,41 @@
 'use client';
 
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import {
+  Activity,
+  Code,
+  FileText,
+  Globe,
+  Lightbulb,
+  LogOut,
+  MousePointerClick,
+  Settings,
+  ShieldCheck,
+  Target,
+  Users,
+  Workflow,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '../auth-provider';
+import { WebsiteSelector } from './website-selector';
 
 const mainNav = [
-  { label: 'Overview', href: 'overview' },
-  { label: 'Acquisition', href: 'acquisition' },
-  { label: 'Audience', href: 'audience' },
-  { label: 'Behaviour', href: 'behavior' },
-  { label: 'Conversions', href: 'conversions' },
-  { label: 'Website Health', href: 'health' },
-  { label: 'Intelligence', href: 'intelligence' },
-  { label: 'Reports', href: 'reports' },
+  { label: 'Overview', href: 'overview', icon: Activity },
+  { label: 'Acquisition', href: 'acquisition', icon: Globe },
+  { label: 'Behaviour', href: 'behavior', icon: MousePointerClick },
+  { label: 'Conversions', href: 'conversions', icon: Target },
+  { label: 'Audience', href: 'audience', icon: Users },
+  { label: 'Reports', href: 'reports', icon: FileText },
+  { label: 'Website Health', href: 'health', icon: ShieldCheck },
+  { label: 'Intelligence', href: 'intelligence', icon: Lightbulb },
 ];
 
 const settingsNav = [
-  { label: 'Tracking', href: 'settings/tracking' },
-  { label: 'Funnels', href: 'settings/funnels' },
-  { label: 'Website', href: 'settings/website' },
+  { label: 'Website', href: 'settings/website', icon: Settings },
+  { label: 'Tracking', href: 'settings/tracking', icon: Code },
+  { label: 'Funnels', href: 'settings/funnels', icon: Workflow },
 ];
 
 type SidebarProps = {
@@ -30,6 +47,35 @@ type SidebarProps = {
 
 export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
+  const searchParams = useSearchParams();
+  const query = searchParams.toString();
+  const queryString = query ? `?${query}` : '';
+  const initials = user?.name
+    ?.trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('') || 'U';
+
+  const renderLinks = (items: { label: string; href: string; icon: LucideIcon }[]) =>
+    items.map((item) => {
+      const path = `${basePath}/${item.href}`;
+      const active = pathname === path;
+      const Icon = item.icon;
+
+      return (
+        <Link
+          key={item.label}
+          href={`${path}${queryString}`}
+          className={`route-link ${active ? 'active' : ''}`}
+          onClick={onClose}
+          aria-current={active ? 'page' : undefined}
+        >
+          <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span>{item.label}</span>
+        </Link>
+      );
+    });
 
   return (
     <aside
@@ -41,62 +87,41 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
       tabIndex={-1}
     >
       <div className="route-sidebar-header">
-        <div className="brand-mark sidebar-brand">
-          <img src="/TMTR20-double-infinity.png" alt="TMTR20" />
-          <strong>TMTR20</strong>
-        </div>
+        <Link href={`${basePath}/overview${queryString}`} className="workspace-brand" onClick={onClose}>
+          TMTR20<span>-OS</span>
+        </Link>
         <button type="button" className="icon-button mobile-close" onClick={onClose} aria-label="Close workspace navigation">
-          <X size={18} />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
+      <div className="route-sidebar-site">
+        <WebsiteSelector />
+      </div>
+
       <nav className="route-nav-group" aria-label="Primary navigation">
-        {mainNav.map((item) => {
-          const href = `${basePath}/${item.href}`;
-          const active = pathname === href;
-          return (
-            <Link
-              key={item.label}
-              href={href}
-              className={`route-link ${active ? 'active' : ''}`}
-              onClick={onClose}
-              aria-current={active ? 'page' : undefined}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
+        {renderLinks(mainNav)}
       </nav>
 
       <div className="route-nav-divider" />
 
-      <nav className="route-nav-group" aria-label="Settings navigation">
-        {settingsNav.map((item) => {
-          const href = `${basePath}/${item.href}`;
-          const active = pathname === href;
-          return (
-            <Link
-              key={item.label}
-              href={href}
-              className={`route-link ${active ? 'active' : ''}`}
-              onClick={onClose}
-              aria-current={active ? 'page' : undefined}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <section className="route-nav-section" aria-label="Settings">
+        <h2 className="route-nav-heading">Settings</h2>
+        <nav className="route-nav-group" aria-label="Settings navigation">
+          {renderLinks(settingsNav)}
+        </nav>
+      </section>
 
       <div className="route-user-panel">
         <div className="route-user-meta">
-          <div className="avatar">{user?.name?.slice(0, 1).toUpperCase() ?? 'U'}</div>
+          <div className="avatar" aria-hidden="true">{initials}</div>
           <div>
             <strong>{user?.name ?? 'User'}</strong>
             <span>{user?.email ?? 'Workspace access'}</span>
           </div>
         </div>
         <button type="button" className="signout-button" onClick={() => void logout()}>
+          <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
           Sign out
         </button>
       </div>

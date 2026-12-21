@@ -2,11 +2,12 @@
 
 import { Menu, Moon, Sun } from 'lucide-react';
 import { DateRangeSelector } from './date-range-selector';
-import { WebsiteSelector } from './website-selector';
 
 export type WorkspaceTheme = 'dark' | 'light';
 
 type WorkspaceHeaderProps = {
+  pageTitle: string;
+  websiteDomain: string;
   onMenuClick: () => void;
   menuExpanded: boolean;
   theme: WorkspaceTheme;
@@ -14,6 +15,8 @@ type WorkspaceHeaderProps = {
 };
 
 export function WorkspaceHeader({
+  pageTitle,
+  websiteDomain,
   onMenuClick,
   menuExpanded,
   theme,
@@ -30,16 +33,15 @@ export function WorkspaceHeader({
         aria-controls="workspace-sidebar"
         aria-expanded={menuExpanded}
       >
-        <Menu size={20} />
+        <Menu size={20} aria-hidden="true" />
       </button>
 
       <div className="route-topbar-copy">
-        <p className="eyebrow">Workspace</p>
-        <h1>TMTR20 Website Intelligence</h1>
+        <h1>{pageTitle}</h1>
+        {websiteDomain && <p>{websiteDomain}</p>}
       </div>
 
       <div className="route-toolbar">
-        <WebsiteSelector />
         <DateRangeSelector />
         <button
           type="button"

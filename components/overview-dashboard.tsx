@@ -834,11 +834,7 @@ export function OverviewDashboard() {
 
   return (
     <div className="overview-page">
-      <header className="overview-page-header">
-        <div>
-          <h2>Overview</h2>
-          <p>{selectedWebsite.domain || selectedWebsite.url || selectedWebsite.name}</p>
-        </div>
+      <header className="overview-refresh-row">
         <button
           type="button"
           className="overview-refresh-button"

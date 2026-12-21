@@ -4,20 +4,40 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, usePathname } from 'next/navigation';
 import { Sidebar } from './sidebar';
 import { WorkspaceHeader, type WorkspaceTheme } from './workspace-header';
+import { useDashboard } from '../dashboard-context';
 
 const sidebarId = 'workspace-sidebar';
 const menuButtonId = 'workspace-menu-button';
 const themeStorageKey = 'tmtr20-auth-theme';
 
+const pageTitles: Record<string, string> = {
+  overview: 'Overview',
+  acquisition: 'Acquisition',
+  audience: 'Audience',
+  behavior: 'Behaviour',
+  conversions: 'Conversions',
+  health: 'Website Health',
+  intelligence: 'Intelligence',
+  reports: 'Reports',
+  tracking: 'Tracking settings',
+  funnels: 'Funnels',
+  website: 'Website settings',
+};
+
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const params = useParams<{ websiteId?: string }>();
   const pathname = usePathname();
+  const { selectedWebsite } = useDashboard();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState<WorkspaceTheme>('dark');
+  const [theme, setTheme] = useState<WorkspaceTheme>('light');
   const wasOpen = useRef(false);
 
   const websiteId = params?.websiteId;
   const basePath = websiteId ? `/websites/${websiteId}` : '/websites';
+  const pathSegments = pathname.split('/').filter(Boolean);
+  const pageSegment = pathSegments[pathSegments.length - 1] ?? '';
+  const pageTitle = pageTitles[pageSegment] ?? 'Website workspace';
+  const websiteDomain = selectedWebsite?.domain || selectedWebsite?.url || selectedWebsite?.name || '';
 
   useEffect(() => {
     try {
@@ -43,7 +63,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
-    const desktopQuery = window.matchMedia('(min-width: 901px)');
+    const desktopQuery = window.matchMedia('(min-width: 768px)');
     const closeOnDesktop = (event: MediaQueryListEvent) => {
       if (event.matches) setMobileOpen(false);
     };
@@ -79,7 +99,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (event.key !== 'Tab' || !sidebar) return;
 
       const focusable = Array.from(
-        sidebar.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        sidebar.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+        ),
       ).filter((element) => element.getClientRects().length > 0);
 
       if (!focusable.length) {
@@ -127,6 +149,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       )}
       <div className="route-content" aria-hidden={mobileOpen} inert={mobileOpen}>
         <WorkspaceHeader
+          pageTitle={pageTitle}
+          websiteDomain={websiteDomain}
           onMenuClick={() => setMobileOpen(true)}
           menuExpanded={mobileOpen}
           theme={theme}
