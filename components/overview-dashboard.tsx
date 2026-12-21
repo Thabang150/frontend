@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   getWebsiteIntelligence,
   getWebsiteOverview,
@@ -51,9 +53,11 @@ type TrafficChartModel = {
 };
 
 type AcquisitionRow = {
+  key: string;
+  source: string;
+  medium: string;
   category: string;
   sessions: number;
-  leadingSource: string;
 };
 
 type FindingRow = {
@@ -118,6 +122,14 @@ function formatPercent(value: number) {
   return Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
 }
 
+function formatDuration(seconds: number) {
+  if (!Number.isFinite(seconds)) return '—';
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  const remainder = total % 60;
+  return minutes > 0 ? `${minutes}m ${remainder.toString().padStart(2, '0')}s` : `${remainder}s`;
+}
+
 function formatLabel(value: string) {
   return value
     .replace(/[_-]+/g, ' ')
@@ -143,21 +155,21 @@ function formatDate(value: string) {
 }
 
 function PanelHeading({
-  eyebrow,
   title,
   description,
+  action,
 }: {
-  eyebrow: string;
   title: string;
   description?: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="overview-section-heading">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
         <h3>{title}</h3>
         {description && <p className="overview-section-description">{description}</p>}
       </div>
+      {action && <div className="overview-panel-action">{action}</div>}
     </div>
   );
 }
@@ -193,46 +205,39 @@ function PerformanceSummary({
   onRetry: () => void;
 }) {
   return (
-    <section className="overview-performance-summary" aria-label="Performance summary">
-      <div className="overview-section-heading overview-summary-heading">
-        <div>
-          <p className="eyebrow">Performance summary</p>
-          <h3>At a glance</h3>
-        </div>
-      </div>
-
+    <div className="overview-performance-summary" role="group" aria-label="Performance summary">
       {panel.status === 'loading' && <PanelMessage status="loading" message="Loading performance metrics..." />}
       {panel.status === 'error' && (
         <PanelMessage status="error" message={panel.error ?? 'Unable to load performance metrics.'} onRetry={onRetry} />
       )}
       {panel.status === 'ready' && panel.data && (
         <>
-          <div className="overview-metrics">
-            <article className="overview-metric">
-              <span className="overview-metric-label">Unique visitors</span>
-              <strong className="overview-metric-value">{formatCount(panel.data.visitors)}</strong>
-              <span className="overview-metric-detail">Distinct tracked visitor IDs</span>
-            </article>
-            <article className="overview-metric">
-              <span className="overview-metric-label">Sessions</span>
-              <strong className="overview-metric-value">{formatCount(panel.data.sessions)}</strong>
-              <span className="overview-metric-detail">Tracked website sessions</span>
-            </article>
-            <article className="overview-metric">
-              <span className="overview-metric-label">Page views</span>
-              <strong className="overview-metric-value">{formatCount(panel.data.pageViews)}</strong>
-              <span className="overview-metric-detail">Recorded page-view events</span>
-            </article>
-            <article className="overview-metric">
-              <span className="overview-metric-label">Conversion events</span>
-              <strong className="overview-metric-value">{formatCount(panel.data.conversions)}</strong>
-              <span className="overview-metric-detail">Tracked calls, forms and CTA actions</span>
-            </article>
-            <article className="overview-metric">
-              <span className="overview-metric-label">Session conversion rate</span>
-              <strong className="overview-metric-value">{formatPercent(panel.data.conversionRate)}</strong>
-              <span className="overview-metric-detail">Sessions with at least one conversion event</span>
-            </article>
+          <dl className="overview-metrics" aria-label="Performance metrics">
+            <div className="overview-metric">
+              <dt className="overview-metric-label" title="Distinct tracked visitor IDs during the selected period.">Visitors</dt>
+              <dd className="overview-metric-value">{formatCount(panel.data.visitors)}</dd>
+            </div>
+            <div className="overview-metric">
+              <dt className="overview-metric-label" title="Tracked website visits; one visitor may have multiple sessions.">Sessions</dt>
+              <dd className="overview-metric-value">{formatCount(panel.data.sessions)}</dd>
+            </div>
+            <div className="overview-metric">
+              <dt className="overview-metric-label" title="Recorded page-view events.">Page views</dt>
+              <dd className="overview-metric-value">{formatCount(panel.data.pageViews)}</dd>
+            </div>
+            <div className="overview-metric overview-metric-primary">
+              <dt className="overview-metric-label" title="Tracked calls, forms and CTA actions; not confirmed sales or leads.">Tracked conversions</dt>
+              <dd className="overview-metric-value">{formatCount(panel.data.conversions)}</dd>
+            </div>
+            <div className="overview-metric">
+              <dt className="overview-metric-label" title="Share of sessions with at least one tracked conversion event.">Conversion rate</dt>
+              <dd className="overview-metric-value">{formatPercent(panel.data.conversionRate)}</dd>
+            </div>
+          </dl>
+
+          <div className="overview-summary-details">
+            <span><strong>{panel.data.pagesPerSession.toFixed(1)}</strong> pages per session</span>
+            <span><strong>{formatDuration(panel.data.averageSessionDurationSeconds)}</strong> average session</span>
           </div>
 
           {panel.data.visitors === 0 &&
@@ -245,11 +250,15 @@ function PerformanceSummary({
             )}
         </>
       )}
-    </section>
+    </div>
   );
 }
 
-function chartPoints(points: WebsiteTrafficPoint[], period: WebsiteAnalyticsPeriod): TrafficChartModel | null {
+function chartPoints(
+  points: WebsiteTrafficPoint[],
+  period: WebsiteAnalyticsPeriod,
+  includeSessions: boolean,
+): TrafficChartModel | null {
   const validPoints = points
     .map((point) => ({
       date: point.date,
@@ -268,7 +277,9 @@ function chartPoints(points: WebsiteTrafficPoint[], period: WebsiteAnalyticsPeri
 
   if (!validPoints.length) return null;
 
-  const observedMax = Math.max(...validPoints.flatMap((point) => [point.visitors, point.sessions]));
+  const observedMax = Math.max(...validPoints.map((point) =>
+    includeSessions ? Math.max(point.visitors, point.sessions) : point.visitors,
+  ));
   const scaleMax = Math.max(1, Math.ceil(observedMax * 1.1));
   const plotWidth = chartSize.width - chartSize.left - chartSize.right;
   const plotHeight = chartSize.height - chartSize.top - chartSize.bottom;
@@ -328,6 +339,8 @@ function PerformanceChart({
   panel: PanelState<WebsiteTrafficAnalytics>;
   onRetry: () => void;
 }) {
+  const [showSessions, setShowSessions] = useState(false);
+
   if (panel.status === 'loading') {
     return <PanelMessage status="loading" message="Loading daily traffic..." />;
   }
@@ -339,7 +352,7 @@ function PerformanceChart({
     return <PanelMessage status="empty" message="Traffic data is not available." />;
   }
 
-  const model = chartPoints(panel.data.trend, panel.data.period);
+  const model = chartPoints(panel.data.trend, panel.data.period, showSessions);
   if (!model) {
     return <PanelMessage status="empty" message="No daily traffic points were returned for this date range." />;
   }
@@ -347,19 +360,32 @@ function PerformanceChart({
   const { points } = model;
   const visitorSegments = chartSegments(points, 'visitors');
   const sessionSegments = chartSegments(points, 'sessions');
-  const maxValue = Math.max(...points.flatMap((point) => [point.visitors, point.sessions]));
+  const maxValue = Math.max(...points.map((point) =>
+    showSessions ? Math.max(point.visitors, point.sessions) : point.visitors,
+  ));
   const scaleMax = Math.max(1, Math.ceil(maxValue * 1.1));
   const plotHeight = chartSize.height - chartSize.top - chartSize.bottom;
-  const ticks = [scaleMax, scaleMax / 2, 0];
+  const ticks = [scaleMax, Math.round(scaleMax / 2), 0];
   const firstDate = model.startDate;
   const lastDate = model.endDate;
+  const plotBottom = chartSize.height - chartSize.bottom;
 
   return (
     <div className="overview-chart">
-      <ul className="overview-chart-legend" aria-label="Chart series">
-        <li><span className="overview-chart-key overview-chart-key-visitors" />Daily unique visitors</li>
-        <li><span className="overview-chart-key overview-chart-key-sessions" />Sessions</li>
-      </ul>
+      <div className="overview-chart-controls">
+        <ul className="overview-chart-legend" aria-label="Chart series">
+          <li><span className="overview-chart-key overview-chart-key-visitors" />Daily unique visitors</li>
+          {showSessions && <li><span className="overview-chart-key overview-chart-key-sessions" />Sessions</li>}
+        </ul>
+        <button
+          type="button"
+          className="overview-chart-toggle"
+          aria-pressed={showSessions}
+          onClick={() => setShowSessions((shown) => !shown)}
+        >
+          Compare sessions
+        </button>
+      </div>
 
       <div className="overview-chart-scroll" role="region" aria-label="Scrollable daily traffic chart" tabIndex={0}>
         <svg
@@ -368,7 +394,9 @@ function PerformanceChart({
           role="img"
           aria-labelledby="overview-chart-title overview-chart-description"
         >
-          <title id="overview-chart-title">Daily unique visitors and sessions</title>
+          <title id="overview-chart-title">
+            {showSessions ? 'Daily unique visitors and sessions' : 'Daily unique visitors'}
+          </title>
           <desc id="overview-chart-description">
             Daily counts for dates returned by the traffic analytics endpoint. Dates without returned points are not plotted.
           </desc>
@@ -391,36 +419,54 @@ function PerformanceChart({
             );
           })}
 
-          {visitorSegments.map((segment, index) => segment.points.length === 1 ? (
-            <circle
-              key={`visitors-${index}`}
-              cx={segment.points[0].x}
-              cy={segment.points[0].visitorsY}
-              r="3"
-              className="overview-chart-point overview-chart-point-visitors"
-            />
-          ) : (
-            <polyline
-              key={`visitors-${index}`}
-              points={segment.coordinates}
-              className="overview-chart-line overview-chart-line-visitors"
-            />
+          {visitorSegments.map((segment, index) => (
+            <g key={`visitors-${index}`}>
+              {segment.points.length > 1 && (
+                <polygon
+                  points={`${segment.points[0].x},${plotBottom} ${segment.coordinates} ${segment.points[segment.points.length - 1].x},${plotBottom}`}
+                  className="overview-chart-area"
+                />
+              )}
+              {segment.points.length > 1 && (
+                <polyline
+                  points={segment.coordinates}
+                  className="overview-chart-line overview-chart-line-visitors"
+                />
+              )}
+              {segment.points.map((point) => (
+                <circle
+                  key={point.date}
+                  cx={point.x}
+                  cy={point.visitorsY}
+                  r="2.5"
+                  className="overview-chart-point overview-chart-point-visitors"
+                >
+                  <title>{`${formatDate(point.date)}: ${formatCount(point.visitors)} visitors`}</title>
+                </circle>
+              ))}
+            </g>
           ))}
 
-          {sessionSegments.map((segment, index) => segment.points.length === 1 ? (
-            <circle
-              key={`sessions-${index}`}
-              cx={segment.points[0].x}
-              cy={segment.points[0].sessionsY}
-              r="3"
-              className="overview-chart-point overview-chart-point-sessions"
-            />
-          ) : (
-            <polyline
-              key={`sessions-${index}`}
-              points={segment.coordinates}
-              className="overview-chart-line overview-chart-line-sessions"
-            />
+          {showSessions && sessionSegments.map((segment, index) => (
+            <g key={`sessions-${index}`}>
+              {segment.points.length > 1 && (
+                <polyline
+                  points={segment.coordinates}
+                  className="overview-chart-line overview-chart-line-sessions"
+                />
+              )}
+              {segment.points.map((point) => (
+                <circle
+                  key={point.date}
+                  cx={point.x}
+                  cy={point.sessionsY}
+                  r="2.5"
+                  className="overview-chart-point overview-chart-point-sessions"
+                >
+                  <title>{`${formatDate(point.date)}: ${formatCount(point.sessions)} sessions`}</title>
+                </circle>
+              ))}
+            </g>
           ))}
 
           {firstDate === lastDate ? (
@@ -450,37 +496,29 @@ function PerformanceChart({
 }
 
 function summarizeSources(sources: WebsiteSourceAnalytics[]): AcquisitionRow[] {
-  const grouped = new Map<string, {
-    category: string;
-    sessions: number;
-    sourceSessions: Map<string, number>;
-  }>();
+  const grouped = new Map<string, AcquisitionRow>();
 
   sources.forEach((source) => {
-    const categoryValue = source.sourceCategory?.trim() || 'Other';
-    const categoryKey = categoryValue.toLowerCase();
     if (!Number.isFinite(source.sessions) || source.sessions < 0) return;
-    const sessions = source.sessions;
     const sourceName = source.source === '(direct)' ? 'Direct' : formatLabel(source.source || 'Unknown source');
-    const mediumName = source.medium && source.medium !== '(none)' ? formatLabel(source.medium) : '';
-    const sourceLabel = mediumName ? `${sourceName} · ${mediumName}` : sourceName;
-    const existing = grouped.get(categoryKey) ?? {
-      category: formatLabel(categoryValue),
-      sessions: 0,
-      sourceSessions: new Map<string, number>(),
-    };
+    const mediumName = source.medium && source.medium !== '(none)' ? formatLabel(source.medium) : 'None';
+    const key = `${sourceName.toLowerCase()}|${mediumName.toLowerCase()}`;
+    const existing = grouped.get(key);
 
-    existing.sessions += sessions;
-    existing.sourceSessions.set(sourceLabel, (existing.sourceSessions.get(sourceLabel) ?? 0) + sessions);
-    grouped.set(categoryKey, existing);
+    if (existing) {
+      existing.sessions += source.sessions;
+    } else {
+      grouped.set(key, {
+        key,
+        source: sourceName,
+        medium: mediumName,
+        category: formatLabel(source.sourceCategory?.trim() || 'Other'),
+        sessions: source.sessions,
+      });
+    }
   });
 
   return Array.from(grouped.values())
-    .map((row) => ({
-      category: row.category,
-      sessions: row.sessions,
-      leadingSource: Array.from(row.sourceSessions.entries()).sort((left, right) => right[1] - left[1])[0]?.[0] ?? 'Source not specified',
-    }))
     .sort((left, right) => right.sessions - left.sessions);
 }
 
@@ -503,39 +541,33 @@ function AcquisitionSnapshot({
   if (!rows.length || totalSessions === 0) {
     return <PanelMessage status="empty" message="No source-attributed sessions were returned for this date range." />;
   }
+  const maxSessions = rows[0].sessions;
 
   return (
     <>
-      <p className="overview-table-caption">Sessions grouped by attributed source category.</p>
-      <div className="overview-table-wrap">
-        <table className="overview-table">
-          <thead>
-            <tr>
-              <th scope="col">Channel</th>
-              <th scope="col" className="overview-number-cell">Sessions</th>
-              <th scope="col" className="overview-number-cell">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, 6).map((row) => {
-              const share = (row.sessions / totalSessions) * 100;
-              return (
-                <tr key={row.category}>
-                  <td>
-                    <strong>{row.category}</strong>
-                    <span className="overview-source-detail">{row.leadingSource}</span>
-                    <span className="overview-share-track" aria-hidden="true">
-                      <span style={{ width: `${share}%` }} />
-                    </span>
-                  </td>
-                  <td className="overview-number-cell">{formatCount(row.sessions)}</td>
-                  <td className="overview-number-cell">{formatPercent(share)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="overview-bar-heading" aria-hidden="true">
+        <span>Source / medium</span>
+        <span>Sessions</span>
+        <span>Share</span>
       </div>
+      <ul className="overview-source-list" aria-label="Sessions by traffic source">
+        {rows.slice(0, 7).map((row) => {
+          const share = (row.sessions / totalSessions) * 100;
+          return (
+            <li key={row.key} className="overview-bar-row">
+              <div className="overview-bar-label-wrap">
+                <span className="overview-bar-fill" style={{ width: `${Math.max((row.sessions / maxSessions) * 100, 1)}%` }} aria-hidden="true" />
+                <span className="overview-bar-label">
+                  {row.source}<span className="overview-source-medium"> / {row.medium.toLowerCase()}</span>
+                  <small>{row.category}</small>
+                </span>
+              </div>
+              <strong className="overview-bar-value">{formatCount(row.sessions)}</strong>
+              <span className="overview-bar-share">{formatPercent(share)}</span>
+            </li>
+          );
+        })}
+      </ul>
       <p className="overview-section-footnote">Share is calculated from all source-attributed sessions in this period.</p>
     </>
   );
@@ -571,40 +603,42 @@ function ConversionSnapshot({
     .filter((entry): entry is [string, number] => Number.isFinite(entry[1]) && entry[1] > 0)
     .map(([key, count]) => ({ key, count }))
     .sort((left, right) => right.count - left.count);
+  const maxCount = events[0]?.count ?? 0;
 
   return (
     <>
-      <div className="overview-conversion-metrics">
-        <div>
-          <span>Conversion events</span>
-          <strong>{formatCount(data.conversions)}</strong>
-        </div>
-        <div>
-          <span>Session conversion rate</span>
-          <strong>{formatPercent(data.conversionRate)}</strong>
-        </div>
-      </div>
-      <p className="overview-section-footnote">
-        Rate is the share of sessions with at least one tracked conversion event; event totals can include multiple actions in a session.
-      </p>
-
       {events.length ? (
-        <ul className="overview-event-list">
+        <>
+          <div className="overview-bar-heading" aria-hidden="true">
+            <span>Event</span>
+            <span>Events</span>
+            <span>Share</span>
+          </div>
+          <ul className="overview-conversion-list" aria-label="Tracked conversion events by type">
           {events.map((event) => {
             const share = data.conversions > 0 ? (event.count / data.conversions) * 100 : 0;
             return (
-              <li key={event.key}>
-                <div className="overview-event-row">
-                  <span>{conversionLabels[event.key] ?? formatLabel(event.key)}</span>
-                  <strong>{formatCount(event.count)}</strong>
-                </div>
-                <span className="overview-share-track" aria-hidden="true">
-                  <span style={{ width: `${Math.min(100, share)}%` }} />
+              <li key={event.key} className="overview-bar-row">
+                <span className="overview-bar-label-wrap">
+                  <span
+                    className="overview-bar-fill overview-conversion-bar-fill"
+                    style={{ width: `${Math.max((event.count / maxCount) * 100, 1)}%` }}
+                    aria-hidden="true"
+                  />
+                  <span className="overview-bar-label">
+                    {conversionLabels[event.key] ?? formatLabel(event.key)}
+                  </span>
                 </span>
+                <strong className="overview-bar-value">{formatCount(event.count)}</strong>
+                <span className="overview-bar-share">{formatPercent(share)}</span>
               </li>
             );
           })}
-        </ul>
+          </ul>
+          <p className="overview-section-footnote">
+            Events may include multiple actions in a session; conversion rate counts sessions with at least one event.
+          </p>
+        </>
       ) : (
         <PanelMessage
           status="empty"
@@ -633,7 +667,7 @@ function getFindings(data: WebsiteIntelligenceAnalytics): FindingRow[] {
       .filter((finding) => Boolean(finding.title && finding.message))
       .map((finding) => ({ kind: group.kind, finding })))
     .sort((left, right) => severityOrder[left.finding.severity] - severityOrder[right.finding.severity])
-    .slice(0, 4);
+    .slice(0, 2);
 }
 
 function formatScope(scope: Record<string, string>) {
@@ -700,6 +734,7 @@ export function OverviewDashboard() {
     refreshWebsites,
     dateRange,
   } = useDashboard();
+  const searchParams = useSearchParams();
 
   const [retryVersion, setRetryVersion] = useState(0);
   const [overviewPanel, setOverviewPanel] = useState<PanelState<WebsiteOverviewAnalytics>>(loadingPanel<WebsiteOverviewAnalytics>(''));
@@ -766,6 +801,12 @@ export function OverviewDashboard() {
   const currentTraffic = getPanelForRequest(trafficPanel, requestKey);
   const currentSources = getPanelForRequest(sourcesPanel, requestKey);
   const currentIntelligence = getPanelForRequest(intelligencePanel, requestKey);
+  const isLoading = [
+    currentOverview,
+    currentTraffic,
+    currentSources,
+    currentIntelligence,
+  ].some((panel) => panel.status === 'loading');
 
   if (!selectedWebsite) {
     return (
@@ -786,63 +827,76 @@ export function OverviewDashboard() {
   }
 
   const retry = () => setRetryVersion((version) => version + 1);
+  const query = searchParams.toString();
+  const queryString = query ? `?${query}` : '';
+  const acquisitionHref = `/websites/${selectedWebsite._id}/acquisition${queryString}`;
+  const conversionsHref = `/websites/${selectedWebsite._id}/conversions${queryString}`;
 
   return (
     <div className="overview-page">
       <header className="overview-page-header">
         <div>
-          <p className="eyebrow">Website overview</p>
-          <h2>{selectedWebsite.name}</h2>
-          <p className="overview-page-subtitle">Performance and tracked outcomes for the selected period.</p>
+          <h2>Overview</h2>
+          <p>{selectedWebsite.domain || selectedWebsite.url || selectedWebsite.name}</p>
         </div>
-        <div className="overview-date-range" aria-label={`Selected date range ${dateRange.from} through ${dateRange.to}`}>
-          <span>{dateRange.from}</span>
-          <span aria-hidden="true">–</span>
-          <span>{dateRange.to}</span>
-        </div>
+        <button
+          type="button"
+          className="overview-refresh-button"
+          onClick={retry}
+          disabled={isLoading}
+          aria-label="Refresh overview data"
+        >
+          <RefreshCw size={15} className={isLoading ? 'spin' : undefined} aria-hidden="true" />
+          <span>Refresh</span>
+        </button>
       </header>
 
-      <PerformanceSummary panel={currentOverview} onRetry={retry} />
-
-      <div className="overview-primary-grid">
-        <section className="overview-section">
+      <section className="overview-panel overview-performance-panel" aria-label="Website performance">
+        <PerformanceSummary panel={currentOverview} onRetry={retry} />
+        <div className="overview-chart-panel">
           <PanelHeading
-            eyebrow="Performance over time"
-            title="Daily visitors and sessions"
-            description="Actual daily counts; dates without returned points are not interpolated."
+            title="Daily visitors"
+            description="Daily unique visitors; compare sessions to see both measures."
           />
           <PerformanceChart panel={currentTraffic} onRetry={retry} />
-        </section>
+        </div>
+      </section>
 
-        <section className="overview-section">
+      <div className="overview-panel-grid">
+        <section className="overview-panel">
           <PanelHeading
-            eyebrow="Acquisition"
-            title="Where sessions came from"
-            description="Source categories and leading source / medium combinations."
+            title="Top sources"
+            description="Where sessions came from"
+            action={
+              <Link href={acquisitionHref} className="overview-panel-link">
+                Details
+              </Link>
+            }
           />
           <AcquisitionSnapshot panel={currentSources} onRetry={retry} />
         </section>
-      </div>
 
-      <div className="overview-secondary-grid">
-        <section className="overview-section">
+        <section className="overview-panel">
           <PanelHeading
-            eyebrow="Conversion activity"
-            title="Tracked conversion events"
-            description="The current tracked event set, not a configurable business goal."
+            title="Tracked conversions"
+            description="Conversion events by type"
+            action={
+              <Link href={conversionsHref} className="overview-panel-link">
+                Details
+              </Link>
+            }
           />
           <ConversionSnapshot panel={currentOverview} onRetry={retry} />
         </section>
-
-        <section className="overview-section">
-          <PanelHeading
-            eyebrow="Attention"
-            title="Evidence-based observations"
-            description="Threshold-based findings from the existing analytics service."
-          />
-          <AttentionSnapshot panel={currentIntelligence} onRetry={retry} />
-        </section>
       </div>
+
+      <section className="overview-panel">
+        <PanelHeading
+          title="Performance observations"
+          description="Threshold-based findings from the existing analytics service."
+        />
+        <AttentionSnapshot panel={currentIntelligence} onRetry={retry} />
+      </section>
     </div>
   );
 }

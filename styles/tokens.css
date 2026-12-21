@@ -103,6 +103,38 @@
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
+.route-shell[data-theme="light"] {
+  color-scheme: light;
+
+  --color-background: oklch(0.985 0.002 250);
+  --color-surface-deep: oklch(0.97 0.003 250);
+  --color-surface: oklch(1 0 0);
+  --color-surface-strong: oklch(0.965 0.004 255);
+  --color-surface-raised: oklch(0.976 0.002 250);
+  --color-surface-overlay: oklch(1 0 0 / 94%);
+  --color-text: oklch(0.23 0.02 262);
+  --color-text-strong: oklch(0.18 0.015 262);
+  --color-text-subtle: oklch(0.36 0.018 260);
+  --color-text-muted: oklch(0.5 0.018 260);
+  --color-border: oklch(0.92 0.005 255);
+  --color-border-strong: oklch(0.84 0.006 255);
+  --color-border-accent: rgba(var(--color-accent-rgb), 0.24);
+  --color-accent-subtle: rgba(var(--color-accent-rgb), 0.08);
+  --color-accent-text: oklch(0.4 0.12 262);
+  --color-success: oklch(0.52 0.12 155);
+  --color-success-text: oklch(0.39 0.1 155);
+  --color-success-subtle: rgba(var(--color-success-rgb), 0.1);
+  --color-warning: oklch(0.65 0.13 75);
+  --color-warning-text: oklch(0.43 0.1 75);
+  --color-warning-subtle: rgba(var(--color-warning-rgb), 0.12);
+  --color-danger: oklch(0.56 0.19 25);
+  --color-danger-text: oklch(0.43 0.16 25);
+  --color-danger-subtle: rgba(var(--color-danger-rgb), 0.1);
+  --color-focus: rgba(var(--brand-color-focus-rgb), 0.55);
+  --shadow-sm: 0 4px 16px rgba(20, 32, 52, 0.06);
+  --shadow-overlay: 0 16px 38px rgba(20, 32, 52, 0.12);
+}
+
 .tmtr-auth {
   --color-background: oklch(0.173 0 0);
   --color-surface: oklch(0.215 0 0);

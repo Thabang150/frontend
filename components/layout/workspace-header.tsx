@@ -1,15 +1,24 @@
 'use client';
 
-import { Menu } from 'lucide-react';
+import { Menu, Moon, Sun } from 'lucide-react';
 import { DateRangeSelector } from './date-range-selector';
 import { WebsiteSelector } from './website-selector';
+
+export type WorkspaceTheme = 'dark' | 'light';
 
 type WorkspaceHeaderProps = {
   onMenuClick: () => void;
   menuExpanded: boolean;
+  theme: WorkspaceTheme;
+  onThemeToggle: () => void;
 };
 
-export function WorkspaceHeader({ onMenuClick, menuExpanded }: WorkspaceHeaderProps) {
+export function WorkspaceHeader({
+  onMenuClick,
+  menuExpanded,
+  theme,
+  onThemeToggle,
+}: WorkspaceHeaderProps) {
   return (
     <header className="route-topbar">
       <button
@@ -32,6 +41,15 @@ export function WorkspaceHeader({ onMenuClick, menuExpanded }: WorkspaceHeaderPr
       <div className="route-toolbar">
         <WebsiteSelector />
         <DateRangeSelector />
+        <button
+          type="button"
+          className="icon-button workspace-theme-toggle"
+          onClick={onThemeToggle}
+          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          aria-pressed={theme === 'light'}
+        >
+          {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+        </button>
       </div>
     </header>
   );

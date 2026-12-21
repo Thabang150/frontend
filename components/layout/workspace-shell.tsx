@@ -3,19 +3,40 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, usePathname } from 'next/navigation';
 import { Sidebar } from './sidebar';
-import { WorkspaceHeader } from './workspace-header';
+import { WorkspaceHeader, type WorkspaceTheme } from './workspace-header';
 
 const sidebarId = 'workspace-sidebar';
 const menuButtonId = 'workspace-menu-button';
+const themeStorageKey = 'tmtr20-auth-theme';
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const params = useParams<{ websiteId?: string }>();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState<WorkspaceTheme>('dark');
   const wasOpen = useRef(false);
 
   const websiteId = params?.websiteId;
   const basePath = websiteId ? `/websites/${websiteId}` : '/websites';
+
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem(themeStorageKey);
+      if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
+    } catch {
+      // Theme persistence is optional when browser storage is unavailable.
+    }
+  }, []);
+
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem(themeStorageKey, nextTheme);
+    } catch {
+      // The selected theme still applies for this visit.
+    }
+  }
 
   useEffect(() => {
     setMobileOpen(false);
@@ -88,7 +109,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [mobileOpen]);
 
   return (
-    <div className="route-shell">
+    <div className="route-shell" data-theme={theme}>
       <Sidebar
         basePath={basePath}
         pathname={pathname}
@@ -105,7 +126,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         />
       )}
       <div className="route-content" aria-hidden={mobileOpen} inert={mobileOpen}>
-        <WorkspaceHeader onMenuClick={() => setMobileOpen(true)} menuExpanded={mobileOpen} />
+        <WorkspaceHeader
+          onMenuClick={() => setMobileOpen(true)}
+          menuExpanded={mobileOpen}
+          theme={theme}
+          onThemeToggle={toggleTheme}
+        />
         <div className="route-page-content">{children}</div>
       </div>
     </div>
