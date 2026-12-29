@@ -64,7 +64,7 @@ export type BusinessWorkspaceRecord = {
 
 export type SocialConnectionRecord = {
   _id: string;
-  platform: 'instagram';
+  platform: 'instagram' | 'youtube';
   platformAccountId: string;
   accountName?: string;
   username?: string;
@@ -892,7 +892,18 @@ export function initiateInstagramConnection(workspaceId: string) {
   );
 }
 
+export function initiateYouTubeConnection(workspaceId: string) {
+  return apiRequest<{ authorizationUrl: string }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/youtube/authorize`,
+    { method: 'POST' },
+  );
+}
+
 export function syncInstagramConnection(workspaceId: string, connectionId: string) {
+  return syncSocialConnection(workspaceId, connectionId);
+}
+
+export function syncSocialConnection(workspaceId: string, connectionId: string) {
   return apiRequest<{ queued: boolean }>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/sync`,
     { method: 'POST' },
@@ -900,12 +911,20 @@ export function syncInstagramConnection(workspaceId: string, connectionId: strin
 }
 
 export function getInstagramConnectionMetrics(workspaceId: string, connectionId: string) {
+  return getSocialConnectionMetrics(workspaceId, connectionId);
+}
+
+export function getSocialConnectionMetrics(workspaceId: string, connectionId: string) {
   return apiRequest<SocialMetricRecord[]>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/metrics`,
   );
 }
 
 export function disconnectInstagramConnection(workspaceId: string, connectionId: string) {
+  return disconnectSocialConnection(workspaceId, connectionId);
+}
+
+export function disconnectSocialConnection(workspaceId: string, connectionId: string) {
   return apiRequest<null>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}`,
     { method: 'DELETE' },

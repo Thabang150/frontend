@@ -2369,6 +2369,27 @@ input:focus, select:focus {
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
 }
+.social-integration-card {
+  padding: 4px 14px 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.social-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.social-profile-image {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.social-section-label {
+  margin-top: 18px;
+}
 .social-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
