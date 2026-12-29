@@ -1728,18 +1728,56 @@ input:focus, select:focus {
   color: var(--muted);
   font-size: 0.76rem;
 }
-.heatmap-wrap {
-  width: 100%;
-  height: 260px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
-  overflow: hidden;
+.click-overlay-with-summary {
+  display: grid;
+  gap: 12px;
 }
-.heatmap-svg {
+.click-overlay-frame {
+  width: 100%;
+  max-height: 72vh;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.click-overlay-canvas {
+  position: relative;
+  width: 100%;
+  min-width: 320px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.click-overlay-canvas > img,
+.click-overlay-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
+}
+.click-overlay-canvas > img {
+  object-fit: fill;
+}
+.click-overlay-svg {
+  pointer-events: none;
+}
+.click-overlay-marker {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+}
+.click-overlay-marker:focus circle,
+.click-overlay-marker:hover circle {
+  stroke: var(--color-text-strong);
+  stroke-width: 3;
+}
+.click-overlay-count {
+  fill: #ffffff;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 1;
+  pointer-events: none;
 }
 .muted-copy {
   color: var(--muted);

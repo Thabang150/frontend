@@ -5,6 +5,7 @@ import { AlertTriangle, BarChart3, Camera, CheckCircle2, Copy, Gauge, MousePoint
 import { AuthGuard } from '../../../../components/auth-guard';
 import { LoadingState } from '../../../../components/loading-state';
 import { useDashboard } from '../../../../components/dashboard-context';
+import { ScreenshotClickOverlay } from '../../../../components/screenshot-click-overlay';
 import {
   ApiError,
   getWebsiteBehavior,
@@ -118,6 +119,10 @@ export default function BehaviorPage() {
   const [screenshotLoading, setScreenshotLoading] = useState(false);
   const [screenshotImageLoading, setScreenshotImageLoading] = useState(false);
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [screenshotDimensions, setScreenshotDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const [recapturingScreenshot, setRecapturingScreenshot] = useState(false);
   const [screenshotReloadVersion, setScreenshotReloadVersion] = useState(0);
   const [screenshotDiagnosticResults, setScreenshotDiagnosticResults] = useState<ScreenshotDiagnosticResult[] | null>(null);
@@ -280,6 +285,7 @@ export default function BehaviorPage() {
       setScreenshotImageUrl(null);
       setSelectedScreenshotId(null);
       setScreenshotError(null);
+      setScreenshotDimensions(null);
       setScreenshotLoading(false);
       return;
     }
@@ -288,6 +294,7 @@ export default function BehaviorPage() {
     setScreenshotInventory(null);
     setScreenshotImageUrl(null);
     setSelectedScreenshotId(null);
+    setScreenshotDimensions(null);
     setScreenshotLoading(true);
     setScreenshotError(null);
     void getPageScreenshotInventory(websiteId, selectedPage, controller.signal)
@@ -348,6 +355,7 @@ export default function BehaviorPage() {
     let imageUrl: string | null = null;
     setScreenshotImageUrl(null);
     setScreenshotImageLoading(true);
+    setScreenshotDimensions(null);
     setScreenshotError(null);
     void getPageScreenshotImage(websiteId, selectedPage, selectedScreenshot.id, controller.signal)
       .then((image) => {
@@ -359,6 +367,7 @@ export default function BehaviorPage() {
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
           setScreenshotImageLoading(false);
+          setScreenshotDimensions(null);
           setScreenshotError(cause instanceof ApiError ? cause.message : 'The screenshot image could not be loaded.');
         }
       });
@@ -1142,35 +1151,89 @@ export default function BehaviorPage() {
             <div className="panel-block heatmap-panel">
               <div className="panel-heading-row">
                 <div>
-                  <p className="eyebrow">Heatmap</p>
+                  <p className="eyebrow">Click activity</p>
                   <h3>Recorded click activity</h3>
                 </div>
               </div>
 
-              {filteredClicks.length ? (
-                <>
-                  <p className="heatmap-caption">Click activity uses normalized page coordinates. This is not a screenshot or session recording.</p>
-                  <div className="heatmap-wrap">
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="heatmap-svg">
-                      {filteredClicks.map((point, index) => {
-                        const x = asNumber(point.x) / 10000 * 100;
-                        const y = asNumber(point.y) / 10000 * 100;
-                        const radius = Math.max(2, Math.min(12, asNumber(point.clicks) * 0.8 + 2));
-                        return (
-                          <circle key={`${point.pagePath ?? 'page'}-${x}-${y}-${index}`} cx={x} cy={y} r={radius} fill="rgba(var(--color-accent-rgb),0.72)" opacity={Math.min(1, 0.25 + asNumber(point.clicks) / 25)} />
-                        );
-                      })}
-                    </svg>
-                  </div>
-                </>
-              ) : (
+              {selectedPage === 'all' ? (
                 <div className="panel-state empty-state-panel">
                   <MousePointer2 size={18} />
                   <div>
-                    <h3>No recorded click activity</h3>
-                    <p>No click cells were returned for this page and date range.</p>
+                    <h3>Select a page to view click activity</h3>
+                    <p>Screenshot and click positions can be compared after selecting a page.</p>
                   </div>
                 </div>
+              ) : screenshotLoading || screenshotImageLoading || loading ? (
+                <p className="muted-copy">Loading screenshot and click activity…</p>
+              ) : screenshotError ? (
+                <p className="inventory-error" role="alert">{screenshotError}</p>
+              ) : !screenshotInventory?.storageConfigured ? (
+                <p className="muted-copy">Private screenshot storage is not configured yet.</p>
+              ) : !selectedScreenshot || !screenshotImageUrl ? (
+                <div className="panel-state empty-state-panel">
+                  <Camera size={18} />
+                  <div>
+                    <h3>No screenshot available</h3>
+                    <p>Capture a screenshot for this page to view click activity over it.</p>
+                  </div>
+                </div>
+              ) : !filteredClicks.length ? (
+                <div className="click-overlay-with-summary">
+                  {screenshotDimensions ? (
+                    <ScreenshotClickOverlay
+                      imageUrl={screenshotImageUrl}
+                      screenshotWidth={screenshotDimensions.width}
+                      screenshotHeight={screenshotDimensions.height}
+                      pagePath={selectedPageRecord?.displayPath ?? ''}
+                      clicks={[]}
+                      onImageLoaded={(width, height) => setScreenshotDimensions({ width, height })}
+                      onImageError={() => setScreenshotError('The screenshot image could not be loaded.')}
+                    />
+                  ) : (
+                    <img
+                      className="page-screenshot-image"
+                      src={screenshotImageUrl}
+                      alt={`Screenshot of ${selectedPageRecord?.title || selectedPageRecord?.displayPath}`}
+                      onLoad={(event) => setScreenshotDimensions({
+                        width: event.currentTarget.naturalWidth,
+                        height: event.currentTarget.naturalHeight,
+                      })}
+                      onError={() => setScreenshotError('The screenshot image could not be loaded.')}
+                    />
+                  )}
+                  <div className="panel-state empty-state-panel">
+                    <MousePointer2 size={18} />
+                    <div>
+                      <h3>No recorded click activity</h3>
+                      <p>No click cells were returned for this page and date range.</p>
+                    </div>
+                  </div>
+                </div>
+              ) : screenshotDimensions ? (
+                <>
+                  <p className="heatmap-caption">Click activity · {filteredClicks.reduce((sum, point) => sum + asNumber(point.clicks), 0).toLocaleString()} recorded clicks</p>
+                  <ScreenshotClickOverlay
+                    imageUrl={screenshotImageUrl}
+                    screenshotWidth={screenshotDimensions.width}
+                    screenshotHeight={screenshotDimensions.height}
+                    pagePath={selectedPageRecord?.displayPath ?? ''}
+                    clicks={filteredClicks}
+                    onImageLoaded={(width, height) => setScreenshotDimensions({ width, height })}
+                    onImageError={() => setScreenshotError('The screenshot image could not be loaded.')}
+                  />
+                </>
+              ) : (
+                <img
+                  className="page-screenshot-image"
+                  src={screenshotImageUrl}
+                  alt={`Screenshot of ${selectedPageRecord?.title || selectedPageRecord?.displayPath}`}
+                  onLoad={(event) => setScreenshotDimensions({
+                    width: event.currentTarget.naturalWidth,
+                    height: event.currentTarget.naturalHeight,
+                  })}
+                  onError={() => setScreenshotError('The screenshot image could not be loaded.')}
+                />
               )}
             </div>
           </>
