@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { apiRequest } from '../lib/api';
+import { apiRequest, listBusinessWorkspaces, type BusinessWorkspaceRecord } from '../lib/api';
 import { useAuth } from './auth-provider';
 
 export type WebsiteRecord = {
@@ -33,13 +33,16 @@ export type DateRange = {
 
 type DashboardContextValue = {
   websites: WebsiteRecord[];
+  workspaces: BusinessWorkspaceRecord[];
   selectedWebsite: WebsiteRecord | null;
   websiteLoading: boolean;
+  workspaceLoading: boolean;
   websiteError: string | null;
   dateRange: DateRange;
   setDateRange: (nextRange: DateRange) => void;
   setWebsiteId: (websiteId: string) => void;
   refreshWebsites: () => Promise<void>;
+  refreshWorkspaces: () => Promise<void>;
 };
 
 const DashboardContext = createContext<DashboardContextValue | undefined>(undefined);
@@ -97,8 +100,10 @@ const safeWebsiteStatus = (status?: string) => (status ?? '').toLowerCase();
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const [websites, setWebsites] = useState<WebsiteRecord[]>([]);
+  const [workspaces, setWorkspaces] = useState<BusinessWorkspaceRecord[]>([]);
   const [websiteError, setWebsiteError] = useState<string | null>(null);
   const [websiteLoading, setWebsiteLoading] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [dateRange, setDateRangeState] = useState<DateRange>(defaultRange());
 
   const router = useRouter();
@@ -123,9 +128,22 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
   }, [accessToken]);
 
+  const refreshWorkspaces = useCallback(async () => {
+    if (!accessToken) return;
+    setWorkspaceLoading(true);
+    try {
+      setWorkspaces(await listBusinessWorkspaces());
+    } catch {
+      setWorkspaces([]);
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [accessToken]);
+
   useEffect(() => {
     void refreshWebsites();
-  }, [refreshWebsites]);
+    void refreshWorkspaces();
+  }, [refreshWebsites, refreshWorkspaces]);
 
   useEffect(() => {
     const incomingFrom = searchParams.get('startDate') ?? searchParams.get('from');
@@ -169,15 +187,18 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DashboardContextValue>(
     () => ({
       websites,
+      workspaces,
       selectedWebsite,
       websiteLoading,
+      workspaceLoading,
       websiteError,
       dateRange,
       setDateRange,
       setWebsiteId,
       refreshWebsites,
+      refreshWorkspaces,
     }),
-    [dateRange, refreshWebsites, selectedWebsite, setDateRange, websiteError, websiteLoading, websites, setWebsiteId],
+    [dateRange, refreshWebsites, refreshWorkspaces, selectedWebsite, setDateRange, websiteError, websiteLoading, workspaceLoading, websites, workspaces, setWebsiteId],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

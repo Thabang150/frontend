@@ -51,6 +51,15 @@ export type ApiEnvelope<T> = {
   message?: string;
 };
 
+export type BusinessWorkspaceRecord = {
+  _id?: string;
+  id?: string;
+  name: string;
+  slug: string;
+  status: string;
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
+};
+
 export type AuthSession = {
   accessToken: string | null;
   refreshToken: string | null;
@@ -745,6 +754,17 @@ export function getWebsitePageInventory(
   });
   const path = `/websites/${encodeURIComponent(websiteId)}/pages?${query.toString()}`;
   return apiRequest<WebsitePageInventory>(path, { signal });
+}
+
+export function listBusinessWorkspaces(signal?: AbortSignal) {
+  return apiRequest<BusinessWorkspaceRecord[]>('/workspaces', { signal });
+}
+
+export function createBusinessWorkspace(name: string) {
+  return apiRequest<BusinessWorkspaceRecord>('/workspaces', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
 }
 
 export function getWebsitePageDetails(

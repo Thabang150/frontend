@@ -9,7 +9,16 @@ import { apiRequest } from '../../lib/api';
 
 function WebsiteEntryRedirect() {
   const router = useRouter();
-  const { websites, selectedWebsite, websiteLoading, websiteError, refreshWebsites, setWebsiteId } = useDashboard();
+  const {
+    websites,
+    workspaces,
+    selectedWebsite,
+    websiteLoading,
+    workspaceLoading,
+    websiteError,
+    refreshWebsites,
+    setWebsiteId,
+  } = useDashboard();
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -27,6 +36,7 @@ function WebsiteEntryRedirect() {
     const name = String(formData.get('name') ?? '').trim();
     const url = String(formData.get('url') ?? '').trim();
     const timezone = String(formData.get('timezone') ?? '').trim();
+    const workspaceId = String(formData.get('workspaceId') ?? '').trim();
 
     if (!name) {
       setCreateError('Website name is required.');
@@ -38,7 +48,12 @@ function WebsiteEntryRedirect() {
     try {
       const website = await apiRequest<WebsiteRecord>('/websites', {
         method: 'POST',
-        body: JSON.stringify({ name, url, timezone }),
+        body: JSON.stringify({
+          name,
+          url,
+          timezone,
+          ...(workspaceId ? { workspaceId } : {}),
+        }),
       });
       if (website?._id) {
         setWebsiteId(website._id);
@@ -52,7 +67,7 @@ function WebsiteEntryRedirect() {
     }
   };
 
-  if (websiteLoading) {
+  if (websiteLoading || workspaceLoading) {
     return <LoadingState message="Loading your websites..." />;
   }
 
@@ -89,6 +104,18 @@ function WebsiteEntryRedirect() {
             <span>Timezone</span>
             <input name="timezone" defaultValue="UTC" required />
           </label>
+          {workspaces.length > 0 && (
+            <label className="settings-field">
+              <span>Business workspace</span>
+              <select name="workspaceId" required>
+                {workspaces.map((workspace) => (
+                  <option key={workspace.id ?? workspace._id} value={workspace.id ?? workspace._id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button type="submit" className="primary-button" disabled={creating}>
             {creating ? 'Adding website...' : 'Add website'}
           </button>
