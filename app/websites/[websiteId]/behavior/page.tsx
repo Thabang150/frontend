@@ -1180,28 +1180,15 @@ export default function BehaviorPage() {
                 </div>
               ) : !filteredClicks.length ? (
                 <div className="click-overlay-with-summary">
-                  {screenshotDimensions ? (
-                    <ScreenshotClickOverlay
-                      imageUrl={screenshotImageUrl}
-                      screenshotWidth={screenshotDimensions.width}
-                      screenshotHeight={screenshotDimensions.height}
-                      pagePath={selectedPageRecord?.displayPath ?? ''}
-                      clicks={[]}
-                      onImageLoaded={(width, height) => setScreenshotDimensions({ width, height })}
-                      onImageError={() => setScreenshotError('The screenshot image could not be loaded.')}
-                    />
-                  ) : (
-                    <img
-                      className="page-screenshot-image"
-                      src={screenshotImageUrl}
-                      alt={`Screenshot of ${selectedPageRecord?.title || selectedPageRecord?.displayPath}`}
-                      onLoad={(event) => setScreenshotDimensions({
-                        width: event.currentTarget.naturalWidth,
-                        height: event.currentTarget.naturalHeight,
-                      })}
-                      onError={() => setScreenshotError('The screenshot image could not be loaded.')}
-                    />
-                  )}
+                  <ScreenshotClickOverlay
+                    imageUrl={screenshotImageUrl}
+                    screenshotWidth={screenshotDimensions?.width ?? selectedScreenshot.dimensions?.width}
+                    screenshotHeight={screenshotDimensions?.height ?? selectedScreenshot.dimensions?.height}
+                    pagePath={selectedPageRecord?.displayPath ?? ''}
+                    clicks={[]}
+                    onImageLoaded={(width, height) => setScreenshotDimensions({ width, height })}
+                    onImageError={() => setScreenshotError('The screenshot image could not be loaded.')}
+                  />
                   <div className="panel-state empty-state-panel">
                     <MousePointer2 size={18} />
                     <div>
@@ -1210,30 +1197,19 @@ export default function BehaviorPage() {
                     </div>
                   </div>
                 </div>
-              ) : screenshotDimensions ? (
+              ) : (
                 <>
                   <p className="heatmap-caption">Click activity · {filteredClicks.reduce((sum, point) => sum + asNumber(point.clicks), 0).toLocaleString()} recorded clicks</p>
                   <ScreenshotClickOverlay
                     imageUrl={screenshotImageUrl}
-                    screenshotWidth={screenshotDimensions.width}
-                    screenshotHeight={screenshotDimensions.height}
+                    screenshotWidth={screenshotDimensions?.width ?? selectedScreenshot.dimensions?.width}
+                    screenshotHeight={screenshotDimensions?.height ?? selectedScreenshot.dimensions?.height}
                     pagePath={selectedPageRecord?.displayPath ?? ''}
                     clicks={filteredClicks}
                     onImageLoaded={(width, height) => setScreenshotDimensions({ width, height })}
                     onImageError={() => setScreenshotError('The screenshot image could not be loaded.')}
                   />
                 </>
-              ) : (
-                <img
-                  className="page-screenshot-image"
-                  src={screenshotImageUrl}
-                  alt={`Screenshot of ${selectedPageRecord?.title || selectedPageRecord?.displayPath}`}
-                  onLoad={(event) => setScreenshotDimensions({
-                    width: event.currentTarget.naturalWidth,
-                    height: event.currentTarget.naturalHeight,
-                  })}
-                  onError={() => setScreenshotError('The screenshot image could not be loaded.')}
-                />
               )}
             </div>
           </>

@@ -1747,16 +1747,22 @@ input:focus, select:focus {
   overflow: hidden;
   background: #ffffff;
 }
-.click-overlay-canvas > img,
+.click-overlay-canvas > img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  object-position: top left;
+}
 .click-overlay-svg {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-}
-.click-overlay-canvas > img {
-  object-fit: fill;
 }
 .click-overlay-svg {
   pointer-events: none;

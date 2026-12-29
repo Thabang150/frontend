@@ -3,8 +3,8 @@ import type { WebsiteBehaviorClickCell } from '../lib/api';
 
 type Props = {
   imageUrl: string;
-  screenshotWidth: number;
-  screenshotHeight: number;
+  screenshotWidth?: number;
+  screenshotHeight?: number;
   pagePath: string;
   clicks: WebsiteBehaviorClickCell[];
   onImageLoaded: (width: number, height: number) => void;
@@ -28,10 +28,20 @@ export function ScreenshotClickOverlay({
   onImageError,
 }: Props) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const mappedClicks = useMemo(() => mapClicks(clicks, screenshotWidth, screenshotHeight), [
+  const [naturalDimensions, setNaturalDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const resolvedWidth = naturalDimensions?.width ?? screenshotWidth;
+  const resolvedHeight = naturalDimensions?.height ?? screenshotHeight;
+  const mappedClicks = useMemo(() => mapClicks(
     clicks,
-    screenshotWidth,
-    screenshotHeight,
+    resolvedWidth ?? 0,
+    resolvedHeight ?? 0,
+  ), [
+    clicks,
+    resolvedWidth,
+    resolvedHeight,
   ]);
   const totalClicks = mappedClicks.reduce((sum, point) => sum + point.clicks, 0);
 
@@ -39,22 +49,29 @@ export function ScreenshotClickOverlay({
     <div className="click-overlay-frame">
       <div
         className="click-overlay-canvas"
-        style={{ aspectRatio: `${screenshotWidth} / ${screenshotHeight}` }}
+        style={resolvedWidth && resolvedHeight
+          ? { aspectRatio: `${resolvedWidth} / ${resolvedHeight}` }
+          : undefined}
       >
         <img
           src={imageUrl}
           alt={`Screenshot of ${pagePath}`}
-          width={screenshotWidth}
-          height={screenshotHeight}
-          onLoad={(event) => onImageLoaded(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+          {...(resolvedWidth ? { width: resolvedWidth } : {})}
+          {...(resolvedHeight ? { height: resolvedHeight } : {})}
+          onLoad={(event) => {
+            const width = event.currentTarget.naturalWidth;
+            const height = event.currentTarget.naturalHeight;
+            setNaturalDimensions({ width, height });
+            onImageLoaded(width, height);
+          }}
           onError={onImageError}
           draggable={false}
         />
-        {mappedClicks.length > 0 && (
+        {resolvedWidth && resolvedHeight && mappedClicks.length > 0 && (
           <svg
             className="click-overlay-svg"
-            viewBox={`0 0 ${screenshotWidth} ${screenshotHeight}`}
-            preserveAspectRatio="none"
+            viewBox={`0 0 ${resolvedWidth} ${resolvedHeight}`}
+            preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label={`${totalClicks.toLocaleString()} recorded clicks over the screenshot`}
           >
@@ -90,7 +107,7 @@ export function ScreenshotClickOverlay({
                     fill="var(--color-accent)"
                     fillOpacity={selected ? 0.95 : 0.82}
                     stroke="#ffffff"
-                    strokeWidth={Math.max(2, screenshotWidth / 500)}
+                    strokeWidth={Math.max(2, resolvedWidth / 500)}
                   />
                   {point.clicks > 1 && (
                     <text
