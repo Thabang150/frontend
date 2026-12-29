@@ -1628,6 +1628,42 @@ input:focus, select:focus {
   background: rgba(255,255,255,0.02);
   color: var(--white);
 }
+.page-inventory-panel {
+  display: grid;
+  gap: 12px;
+  background: var(--color-surface-raised);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+.page-inventory-panel .panel-heading-row,
+.page-inventory-panel .muted-copy {
+  margin-bottom: 0;
+}
+.page-inventory-panel .panel-heading-row h3 {
+  color: var(--color-text-strong);
+}
+.inventory-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.inventory-controls .compact-select {
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+.inventory-page-detail {
+  overflow-wrap: anywhere;
+}
+.inventory-error {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: 0.78rem;
+}
 .heatmap-panel {
   display: grid;
   gap: 16px;
@@ -2903,6 +2939,10 @@ input:focus, select:focus {
   }
   .health-page .analytics-header { align-items: flex-start; }
   .health-page .analytics-header .primary-button { width: 100%; }
+  .inventory-controls .compact-select,
+  .inventory-controls .secondary-button {
+    width: 100%;
+  }
   .health-score-grid { grid-template-columns: 1fr 1fr; }
   .health-limitations { display: grid; }
   .audit-check-heading { align-items: flex-start; flex-direction: column; gap: 6px; }

@@ -458,6 +458,97 @@ export type WebsiteSourcesAnalytics = {
   sources: WebsiteSourceAnalytics[];
 };
 
+export type WebsiteBehaviorScrollRow = {
+  pagePath: string;
+  canonicalPageKey?: string;
+  depthPercent: number;
+  reached: number;
+};
+
+export type WebsiteBehaviorClickCell = {
+  pagePath: string;
+  canonicalPageKey?: string;
+  x: number;
+  y: number;
+  clicks: number;
+};
+
+export type WebsiteBehaviorAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  scrollDepth: WebsiteBehaviorScrollRow[];
+  engagement: {
+    averageActiveMs: number;
+    sessions: number;
+    averageMaxScrollDepthPercent: number;
+  };
+  outboundClicks: Array<{
+    destinationOrigin?: string;
+    destinationPath?: string;
+    clicks: number;
+  }>;
+  forms: Array<{
+    eventName: 'form_start' | 'form_submission' | 'form_abandonment';
+    formId: string;
+    count: number;
+  }>;
+  interactionProblems: Array<{
+    eventName: 'rage_click' | 'dead_click';
+    pagePath: string;
+    count: number;
+  }>;
+  clicks: WebsiteBehaviorClickCell[];
+};
+
+export type WebsiteTopPage = {
+  pagePath: string;
+  pageViews: number;
+  visitors: number;
+};
+
+export type WebsiteTopPagesAnalytics = {
+  period: WebsiteAnalyticsPeriod;
+  pages: WebsiteTopPage[];
+};
+
+export type WebsitePageInventoryItem = {
+  id: string;
+  canonicalPageKey: string;
+  canonicalPath: string;
+  displayPath: string;
+  displayUrl: string;
+  hasQueryParameters: boolean;
+  title?: string;
+  firstDiscoveredAt: string;
+  lastDiscoveredAt: string;
+  lastTrackedAt?: string;
+  lastSitemapLastModAt?: string;
+  discoverySources: Array<'tracking' | 'sitemap' | 'crawler'>;
+  status: 'active' | 'unverified' | 'missing' | 'redirected' | 'removed';
+  lastVerifiedAt?: string;
+  lastHttpStatus?: number;
+  pageViews: number;
+};
+
+export type WebsitePageInventory = {
+  pages: WebsitePageInventoryItem[];
+  pagination: { page: number; pageSize: number; total: number };
+  period: WebsiteAnalyticsPeriod;
+};
+
+export type WebsitePageInventoryRefresh = {
+  discoveredUrls: number;
+  createdPages: number;
+  sitemapsProcessed: number;
+  warnings: string[];
+  refreshedAt: string;
+};
+
+export type WebsitePageDetails = Omit<WebsitePageInventoryItem, 'pageViews'> & {
+  canonicalUrl: string;
+  redirectDestination?: string;
+  pageViews?: number;
+};
+
 export type WebsiteAnalyticsFinding = {
   id: string;
   severity: 'low' | 'medium' | 'high';
@@ -491,7 +582,13 @@ export type WebsiteIntelligenceAnalytics = {
   };
 };
 
-type WebsiteAnalyticsEndpoint = 'overview' | 'traffic' | 'sources' | 'intelligence';
+type WebsiteAnalyticsEndpoint =
+  | 'overview'
+  | 'traffic'
+  | 'sources'
+  | 'intelligence'
+  | 'behavior'
+  | 'top-pages';
 
 function websiteAnalyticsPath(
   websiteId: string,
@@ -544,6 +641,57 @@ export function getWebsiteIntelligence(
   signal?: AbortSignal,
 ) {
   return websiteAnalyticsRequest<WebsiteIntelligenceAnalytics>(websiteId, 'intelligence', range, signal);
+}
+
+export function getWebsiteBehavior(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteBehaviorAnalytics>(websiteId, 'behavior', range, signal);
+}
+
+export function getWebsiteTopPages(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  signal?: AbortSignal,
+) {
+  return websiteAnalyticsRequest<WebsiteTopPagesAnalytics>(websiteId, 'top-pages', range, signal);
+}
+
+export function getWebsitePageInventory(
+  websiteId: string,
+  range: AnalyticsDateRange,
+  page = 1,
+  pageSize = 100,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    startDate: range.startDate,
+    endDate: range.endDate,
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const path = `/websites/${encodeURIComponent(websiteId)}/pages?${query.toString()}`;
+  return apiRequest<WebsitePageInventory>(path, { signal });
+}
+
+export function getWebsitePageDetails(
+  websiteId: string,
+  pageId: string,
+  signal?: AbortSignal,
+) {
+  return apiRequest<WebsitePageDetails>(
+    `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}`,
+    { signal },
+  );
+}
+
+export function refreshWebsitePageInventory(websiteId: string, signal?: AbortSignal) {
+  return apiRequest<WebsitePageInventoryRefresh>(
+    `/websites/${encodeURIComponent(websiteId)}/pages/refresh`,
+    { method: 'POST', signal },
+  );
 }
 
 type PasswordRecoveryResponse = {
