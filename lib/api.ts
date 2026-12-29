@@ -58,6 +58,26 @@ export type BusinessWorkspaceRecord = {
   slug: string;
   status: string;
   role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
+  createdAt?: string;
+  createdBy?: string;
+};
+
+export type WorkspaceMemberRecord = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
+  status: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+  joinedAt?: string;
+};
+
+export type WorkspaceInvitationRecord = {
+  id: string;
+  email: string;
+  role: 'ADMIN' | 'MEMBER' | 'VIEWER';
+  status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
+  expiresAt: string;
 };
 
 export type AuthSession = {
@@ -764,6 +784,60 @@ export function createBusinessWorkspace(name: string) {
   return apiRequest<BusinessWorkspaceRecord>('/workspaces', {
     method: 'POST',
     body: JSON.stringify({ name }),
+  });
+}
+
+export function getBusinessWorkspace(workspaceId: string) {
+  return apiRequest<BusinessWorkspaceRecord>(`/workspaces/${encodeURIComponent(workspaceId)}`);
+}
+
+export function updateBusinessWorkspace(workspaceId: string, name: string) {
+  return apiRequest<BusinessWorkspaceRecord>(`/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function getWorkspaceMembers(workspaceId: string) {
+  return apiRequest<{ members: WorkspaceMemberRecord[]; invitations: WorkspaceInvitationRecord[] }>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/members`,
+  );
+}
+
+export function inviteWorkspaceMember(workspaceId: string, email: string, role: 'ADMIN' | 'MEMBER' | 'VIEWER') {
+  return apiRequest<WorkspaceInvitationRecord & { emailDelivered: boolean }>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/members/invitations`,
+    { method: 'POST', body: JSON.stringify({ email, role }) },
+  );
+}
+
+export function revokeWorkspaceInvitation(workspaceId: string, invitationId: string) {
+  return apiRequest(`/workspaces/${encodeURIComponent(workspaceId)}/members/invitations/${encodeURIComponent(invitationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function changeWorkspaceMemberRole(
+  workspaceId: string,
+  memberId: string,
+  role: 'ADMIN' | 'MEMBER' | 'VIEWER',
+) {
+  return apiRequest<WorkspaceMemberRecord>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberId)}`,
+    { method: 'PATCH', body: JSON.stringify({ role }) },
+  );
+}
+
+export function removeWorkspaceMember(workspaceId: string, memberId: string) {
+  return apiRequest(
+    `/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function acceptWorkspaceInvitation(token: string) {
+  return apiRequest(`/workspaces/invitations/${encodeURIComponent(token)}/accept`, {
+    method: 'POST',
   });
 }
 

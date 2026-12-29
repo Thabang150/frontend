@@ -15,8 +15,10 @@ function WebsiteEntryRedirect() {
     selectedWebsite,
     websiteLoading,
     workspaceLoading,
+    workspaceError,
     websiteError,
     refreshWebsites,
+    refreshWorkspaces,
     setWebsiteId,
   } = useDashboard();
   const [creating, setCreating] = useState(false);
@@ -53,6 +55,7 @@ function WebsiteEntryRedirect() {
           url,
           timezone,
           ...(workspaceId ? { workspaceId } : {}),
+          ...(workspaces.length === 0 ? { allowPersonalWorkspace: true } : {}),
         }),
       });
       if (website?._id) {
@@ -69,6 +72,19 @@ function WebsiteEntryRedirect() {
 
   if (websiteLoading || workspaceLoading) {
     return <LoadingState message="Loading your websites..." />;
+  }
+
+  if (workspaceError) {
+    return (
+      <section className="analytics-empty-state">
+        <p className="eyebrow">Workspace</p>
+        <h2>Couldn&apos;t load business workspaces</h2>
+        <p>{workspaceError}</p>
+        <button type="button" className="secondary-button" onClick={() => void refreshWorkspaces()}>
+          Try again
+        </button>
+      </section>
+    );
   }
 
   if (websiteError) {
@@ -115,6 +131,11 @@ function WebsiteEntryRedirect() {
                 ))}
               </select>
             </label>
+          )}
+          {workspaces.length === 0 && (
+            <p role="alert" className="inventory-error">
+              No workspaces are available. Your first website will create a personal workspace.
+            </p>
           )}
           <button type="submit" className="primary-button" disabled={creating}>
             {creating ? 'Adding website...' : 'Add website'}

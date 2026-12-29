@@ -10,7 +10,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { apiRequest, listBusinessWorkspaces, type BusinessWorkspaceRecord } from '../lib/api';
+import {
+  apiRequest,
+  listBusinessWorkspaces,
+  type BusinessWorkspaceRecord,
+} from '../lib/api';
 import { useAuth } from './auth-provider';
 
 export type WebsiteRecord = {
@@ -34,13 +38,16 @@ export type DateRange = {
 type DashboardContextValue = {
   websites: WebsiteRecord[];
   workspaces: BusinessWorkspaceRecord[];
+  selectedWorkspace: BusinessWorkspaceRecord | null;
   selectedWebsite: WebsiteRecord | null;
   websiteLoading: boolean;
   workspaceLoading: boolean;
+  workspaceError: string | null;
   websiteError: string | null;
   dateRange: DateRange;
   setDateRange: (nextRange: DateRange) => void;
   setWebsiteId: (websiteId: string) => void;
+  setWorkspaceId: (workspaceId: string) => void;
   refreshWebsites: () => Promise<void>;
   refreshWorkspaces: () => Promise<void>;
 };
@@ -101,7 +108,12 @@ const safeWebsiteStatus = (status?: string) => (status ?? '').toLowerCase();
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const [websites, setWebsites] = useState<WebsiteRecord[]>([]);
   const [workspaces, setWorkspaces] = useState<BusinessWorkspaceRecord[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem('tmtr20_selected_workspace');
+  });
   const [websiteError, setWebsiteError] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [websiteLoading, setWebsiteLoading] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [dateRange, setDateRangeState] = useState<DateRange>(defaultRange());
@@ -131,10 +143,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const refreshWorkspaces = useCallback(async () => {
     if (!accessToken) return;
     setWorkspaceLoading(true);
+    setWorkspaceError(null);
     try {
       setWorkspaces(await listBusinessWorkspaces());
-    } catch {
+    } catch (error) {
       setWorkspaces([]);
+      setWorkspaceError(error instanceof Error ? error.message : 'Unable to load business workspaces.');
     } finally {
       setWorkspaceLoading(false);
     }
@@ -179,15 +193,70 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [router, searchParams],
   );
 
+  const selectedWorkspace = useMemo(() => {
+    const currentId = selectedWorkspaceId ?? workspaces[0]?.id ?? workspaces[0]?._id ?? null;
+    return workspaces.find((workspace) => (workspace.id ?? workspace._id) === currentId) ??
+      workspaces[0] ?? null;
+  }, [selectedWorkspaceId, workspaces]);
+
+  useEffect(() => {
+    if (!workspaces.length) return;
+    const selectedId = selectedWorkspaceId ?? workspaces[0]?.id ?? workspaces[0]?._id;
+    if (!selectedId) return;
+    const exists = workspaces.some((workspace) => (workspace.id ?? workspace._id) === selectedId);
+    if (!exists) {
+      const fallbackId = workspaces[0]?.id ?? workspaces[0]?._id;
+      if (fallbackId) setSelectedWorkspaceId(fallbackId);
+    }
+  }, [selectedWorkspaceId, workspaces]);
+
+  const workspaceWebsites = useMemo(
+    () => websites.filter((website) => {
+      const workspaceId = typeof website.workspaceId === 'string' ? website.workspaceId : undefined;
+      const selectedId = selectedWorkspace?.id ?? selectedWorkspace?._id;
+      return Boolean(selectedId && workspaceId === selectedId);
+    }),
+    [selectedWorkspace, websites],
+  );
+
+  const setWorkspaceId = useCallback((workspaceId: string) => {
+    const nextWorkspaceWebsites = websites.filter((website) =>
+      typeof website.workspaceId === 'string' && website.workspaceId === workspaceId,
+    );
+    setSelectedWorkspaceId(workspaceId);
+    try {
+      window.localStorage.setItem('tmtr20_selected_workspace', workspaceId);
+    } catch {
+      // Workspace selection still applies for this visit.
+    }
+    const nextWebsite = nextWorkspaceWebsites[0];
+    if (nextWebsite) {
+      const params = new URLSearchParams(searchParams.toString());
+      router.push(`/websites/${nextWebsite._id}/overview${params.toString() ? `?${params.toString()}` : ''}`);
+    } else {
+      router.push('/websites');
+    }
+  }, [router, searchParams, websites]);
+
+  useEffect(() => {
+    if (!workspaces.length || selectedWorkspaceId) return;
+    const firstWorkspaceId = workspaces[0]?.id ?? workspaces[0]?._id;
+    if (firstWorkspaceId) setSelectedWorkspaceId(firstWorkspaceId);
+  }, [selectedWorkspaceId, workspaces]);
+
   const selectedWebsite = useMemo(() => {
-    if (!params?.websiteId) return websites[0] ?? null;
-    return websites.find((website) => website._id === params.websiteId) ?? null;
-  }, [params?.websiteId, websites]);
+    if (!params?.websiteId) return workspaceWebsites[0] ?? null;
+    const requested = workspaceWebsites.find((website) => website._id === params.websiteId);
+    if (requested) return requested;
+    return null;
+  }, [params?.websiteId, workspaceWebsites]);
 
   const value = useMemo<DashboardContextValue>(
     () => ({
-      websites,
+      websites: workspaceWebsites,
       workspaces,
+      selectedWorkspace,
+      workspaceError,
       selectedWebsite,
       websiteLoading,
       workspaceLoading,
@@ -195,10 +264,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       dateRange,
       setDateRange,
       setWebsiteId,
+      setWorkspaceId,
       refreshWebsites,
       refreshWorkspaces,
     }),
-    [dateRange, refreshWebsites, refreshWorkspaces, selectedWebsite, setDateRange, websiteError, websiteLoading, workspaceLoading, websites, workspaces, setWebsiteId],
+    [dateRange, refreshWebsites, refreshWorkspaces, selectedWebsite, selectedWorkspace, setDateRange, websiteError, workspaceError, websiteLoading, workspaceLoading, websites, workspaceWebsites, workspaces, setWebsiteId, setWorkspaceId],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

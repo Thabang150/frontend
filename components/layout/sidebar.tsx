@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '../auth-provider';
+import { useDashboard } from '../dashboard-context';
 import { WebsiteSelector } from './website-selector';
 
 const mainNav = [
@@ -33,6 +34,8 @@ const mainNav = [
 ];
 
 const settingsNav = [
+  { label: 'Workspace', href: 'settings/workspace', icon: Users },
+  { label: 'Members', href: 'settings/workspace/members', icon: Users },
   { label: 'Website', href: 'settings/website', icon: Settings },
   { label: 'Tracking', href: 'settings/tracking', icon: Code },
   { label: 'Funnels', href: 'settings/funnels', icon: Workflow },
@@ -47,6 +50,13 @@ type SidebarProps = {
 
 export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
+  const {
+    workspaces,
+    selectedWorkspace,
+    selectedWebsite,
+    setWorkspaceId,
+  } = useDashboard();
+  const selectedWorkspaceId = selectedWorkspace?.id ?? selectedWorkspace?._id ?? '';
   const searchParams = useSearchParams();
   const query = searchParams.toString();
   const queryString = query ? `?${query}` : '';
@@ -96,6 +106,19 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
       </div>
 
       <div className="route-sidebar-site">
+        <select
+          className="workspace-site-select"
+          value={selectedWorkspaceId}
+          onChange={(event) => setWorkspaceId(event.target.value)}
+          aria-label="Select business workspace"
+        >
+          {!workspaces.length && <option value="">No workspaces available</option>}
+          {workspaces.map((workspace) => (
+            <option key={workspace.id ?? workspace._id} value={workspace.id ?? workspace._id}>
+              {workspace.name}
+            </option>
+          ))}
+        </select>
         <WebsiteSelector />
       </div>
 

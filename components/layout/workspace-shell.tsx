@@ -22,6 +22,8 @@ const pageTitles: Record<string, string> = {
   tracking: 'Tracking settings',
   funnels: 'Funnels',
   website: 'Website settings',
+  workspace: 'Workspace settings',
+  members: 'Workspace members',
 };
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
