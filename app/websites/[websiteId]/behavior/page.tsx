@@ -11,6 +11,7 @@ import {
   getWebsitePageInventory,
   refreshWebsitePageInventory,
   type WebsiteBehaviorAnalytics,
+  type WebsitePageDiscoveryInfo,
   type WebsitePageInventoryItem,
 } from '../../../../lib/api';
 
@@ -55,6 +56,7 @@ export default function BehaviorPage() {
   const { selectedWebsite, dateRange } = useDashboard();
   const [data, setData] = useState<WebsiteBehaviorAnalytics | null>(null);
   const [pages, setPages] = useState<WebsitePageInventoryItem[]>([]);
+  const [discovery, setDiscovery] = useState<WebsitePageDiscoveryInfo | null>(null);
   const [inventoryTotal, setInventoryTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,6 @@ export default function BehaviorPage() {
   const [retryVersion, setRetryVersion] = useState(0);
   const [refreshingInventory, setRefreshingInventory] = useState(false);
   const [loadingMorePages, setLoadingMorePages] = useState(false);
-  const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const refreshControllerRef = useRef<AbortController | null>(null);
   const morePagesControllerRef = useRef<AbortController | null>(null);
@@ -79,12 +80,14 @@ export default function BehaviorPage() {
       inventoryPageRef.current = 1;
       setPages([]);
       setInventoryTotal(0);
+      setDiscovery(null);
       setSelectedPage('all');
     }
 
     if (!websiteId) {
       setData(null);
       setPages([]);
+      setDiscovery(null);
       setError(null);
       setLoading(false);
       setInventoryTotal(0);
@@ -100,7 +103,6 @@ export default function BehaviorPage() {
     setLoading(true);
     setError(null);
     setInventoryError(null);
-    setInventoryMessage(null);
     const range = { startDate: dateRange.from, endDate: dateRange.requestTo };
     const pageCount = websiteChanged ? 1 : inventoryPageRef.current;
 
@@ -114,6 +116,7 @@ export default function BehaviorPage() {
         setData(behavior);
         setPages(inventoryPages.flatMap((inventory) => inventory.pages));
         const latestInventory = inventoryPages[inventoryPages.length - 1];
+        setDiscovery(latestInventory?.discovery ?? null);
         const loadedPage = latestInventory?.pagination.page ?? 1;
         inventoryPageRef.current = loadedPage;
         setInventoryTotal(latestInventory?.pagination.total ?? 0);
@@ -132,6 +135,56 @@ export default function BehaviorPage() {
       morePagesControllerRef.current?.abort();
     };
   }, [selectedWebsite?._id, dateRange.from, dateRange.requestTo, retryVersion]);
+
+  useEffect(() => {
+    const websiteId = selectedWebsite?._id;
+    if (!websiteId || (discovery?.status !== 'pending' && discovery?.status !== 'running')) return;
+
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const pollInventory = () => {
+      timer = window.setTimeout(async () => {
+        try {
+          const latestInventory = await getWebsitePageInventory(
+            websiteId,
+            { startDate: dateRange.from, endDate: dateRange.requestTo },
+            1,
+            1,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          setInventoryTotal(latestInventory.pagination.total);
+          setDiscovery(latestInventory.discovery);
+          setInventoryError(null);
+          if (latestInventory.discovery.status === 'pending' || latestInventory.discovery.status === 'running') {
+            pollInventory();
+          } else {
+            const pageCount = Math.max(1, inventoryPageRef.current);
+            const inventoryPages = await Promise.all(Array.from({ length: pageCount }, (_, index) =>
+              getWebsitePageInventory(
+                websiteId,
+                { startDate: dateRange.from, endDate: dateRange.requestTo },
+                index + 1,
+                inventoryPageSize,
+                controller.signal,
+              )));
+            if (controller.signal.aborted) return;
+            setPages(inventoryPages.flatMap((inventory) => inventory.pages));
+          }
+        } catch (cause: unknown) {
+          if (controller.signal.aborted) return;
+          setInventoryError(cause instanceof ApiError ? cause.message : 'Discovery status could not be refreshed.');
+          pollInventory();
+        }
+      }, 5_000);
+    };
+    pollInventory();
+
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [selectedWebsite?._id, dateRange.from, dateRange.requestTo, discovery?.status]);
 
   const heatmapClicks = data?.clicks ?? [];
 
@@ -158,30 +211,11 @@ export default function BehaviorPage() {
     refreshControllerRef.current = controller;
     setRefreshingInventory(true);
     setInventoryError(null);
-    setInventoryMessage(null);
 
     try {
       const result = await refreshWebsitePageInventory(websiteId, controller.signal);
-      const pageCount = inventoryPageRef.current;
-      const inventoryPages = await Promise.all(Array.from({ length: pageCount }, (_, index) =>
-        getWebsitePageInventory(
-          websiteId,
-          { startDate: dateRange.from, endDate: dateRange.requestTo },
-          index + 1,
-          inventoryPageSize,
-          controller.signal,
-        )));
       if (controller.signal.aborted) return;
-      setPages(inventoryPages.flatMap((inventory) => inventory.pages));
-      const latestInventory = inventoryPages[inventoryPages.length - 1];
-      const loadedPage = latestInventory?.pagination.page ?? 1;
-      inventoryPageRef.current = loadedPage;
-      setInventoryTotal(latestInventory?.pagination.total ?? 0);
-      setInventoryMessage(
-        result.warnings.length
-          ? `Refresh completed with warnings: ${result.warnings.slice(0, 2).join(' ')}`
-          : `Refresh complete: ${result.discoveredUrls.toLocaleString()} sitemap URLs found; ${result.createdPages.toLocaleString()} new pages added.`,
-      );
+      setDiscovery(result);
     } catch (cause: unknown) {
       if (controller.signal.aborted) return;
       setInventoryError(cause instanceof ApiError ? cause.message : 'The page inventory could not be refreshed.');
@@ -304,6 +338,17 @@ export default function BehaviorPage() {
     value: row.count,
   })) ?? [];
 
+  const discoveryInProgress = discovery?.status === 'pending' || discovery?.status === 'running';
+  const discoveryMessage = discovery?.message ?? (
+    discovery?.status === 'not_started'
+      ? 'Initial page discovery has not started.'
+      : discoveryInProgress
+        ? 'Sitemap and public-page discovery are running.'
+        : discovery?.status === 'failed'
+          ? 'Page discovery failed. You can try refreshing the inventory.'
+          : undefined
+  );
+
   if (!selectedWebsite) {
     return (
       <AuthGuard>
@@ -342,10 +387,10 @@ export default function BehaviorPage() {
               type="button"
               className="primary-button compact"
               onClick={() => void refreshInventory()}
-              disabled={refreshingInventory || loading}
+              disabled={refreshingInventory || loading || discoveryInProgress}
             >
-              <RefreshCw size={14} className={refreshingInventory ? 'spin' : undefined} />
-              {refreshingInventory ? 'Refreshing…' : 'Refresh inventory'}
+              <RefreshCw size={14} className={refreshingInventory || discoveryInProgress ? 'spin' : undefined} />
+              {refreshingInventory || discoveryInProgress ? 'Discovery in progress…' : 'Refresh inventory'}
             </button>
           </div>
 
@@ -390,11 +435,31 @@ export default function BehaviorPage() {
               {' '}{selectedPageRecord.status} · discovered via {selectedPageRecord.discoverySources.join(', ')}
             </p>
           )}
+          {discoveryMessage && (
+            <div className="muted-copy" role="status">
+              <p><strong>Discovery status: {formatLabel(discovery?.status ?? 'not_started')}</strong></p>
+              <p>{discoveryMessage}</p>
+              <p>
+                Sitemap: {discovery?.sitemapPagesFound.toLocaleString() ?? '0'} ·
+                {' '}Crawler: {discovery?.crawlerPagesFound.toLocaleString() ?? '0'}
+              </p>
+              {discovery?.warnings.slice(0, 2).map((warning, index) => (
+                <p key={`${index}:${warning}`}>{warning}</p>
+              ))}
+            </div>
+          )}
           {!loading && inventoryTotal === 0 && (
-            <p className="muted-copy">No pages discovered yet. Tracking and sitemap refresh can add pages to this inventory.</p>
+            <p className="muted-copy">
+              {discovery?.status === 'failed'
+                ? 'No pages were found. Check that the site is publicly accessible, then refresh the inventory.'
+                : discoveryInProgress
+                  ? 'No pages are listed yet; they will appear here as discovery completes.'
+                  : discovery?.status === 'completed' || discovery?.status === 'partially_completed'
+                    ? 'No public pages were found during discovery.'
+                    : 'Page discovery has not completed yet.'}
+            </p>
           )}
           {inventoryError && <p className="inventory-error" role="alert">{inventoryError}</p>}
-          {inventoryMessage && <p className="muted-copy" role="status">{inventoryMessage}</p>}
         </section>
 
         {loading ? (

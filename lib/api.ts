@@ -522,8 +522,9 @@ export type WebsitePageInventoryItem = {
   lastDiscoveredAt: string;
   lastTrackedAt?: string;
   lastSitemapLastModAt?: string;
+  lastCheckedAt?: string;
   discoverySources: Array<'tracking' | 'sitemap' | 'crawler'>;
-  status: 'active' | 'unverified' | 'missing' | 'redirected' | 'removed';
+  status: 'active' | 'unverified' | 'temporarily_unavailable' | 'missing' | 'redirected' | 'removed';
   lastVerifiedAt?: string;
   lastHttpStatus?: number;
   pageViews: number;
@@ -533,15 +534,21 @@ export type WebsitePageInventory = {
   pages: WebsitePageInventoryItem[];
   pagination: { page: number; pageSize: number; total: number };
   period: WebsiteAnalyticsPeriod;
+  discovery: WebsitePageDiscoveryInfo;
 };
 
-export type WebsitePageInventoryRefresh = {
-  discoveredUrls: number;
-  createdPages: number;
-  sitemapsProcessed: number;
+export type WebsitePageDiscoveryInfo = {
+  status: 'not_started' | 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed';
+  pageCount: number;
+  sitemapPagesFound: number;
+  crawlerPagesFound: number;
+  startedAt?: string;
+  completedAt?: string;
+  message?: string;
   warnings: string[];
-  refreshedAt: string;
 };
+
+export type WebsitePageInventoryRefresh = WebsitePageDiscoveryInfo;
 
 export type WebsitePageDetails = Omit<WebsitePageInventoryItem, 'pageViews'> & {
   canonicalUrl: string;
