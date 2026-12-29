@@ -582,6 +582,7 @@ export type PageScreenshotMetadata = {
   capturedAt?: string;
   viewport: { width: number; height: number };
   dimensions?: { width: number; height: number };
+  captureMode?: 'full_page' | 'viewport_limited' | 'viewport_fallback';
   snapshotId?: string;
   failureCode?: string;
   failureMessage?: string;

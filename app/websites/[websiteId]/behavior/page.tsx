@@ -630,6 +630,16 @@ export default function BehaviorPage() {
                   {' '}not matched to the selected analytics period
                 </p>
               )}
+              {selectedScreenshot?.captureMode === 'viewport_fallback' && (
+                <p className="muted-copy">
+                  Full-page capture timed out or exceeded the image-size limit; this snapshot shows the desktop viewport only.
+                </p>
+              )}
+              {selectedScreenshot?.captureMode === 'viewport_limited' && (
+                <p className="muted-copy">
+                  The page exceeded full-page capture dimensions; this snapshot shows the desktop viewport only.
+                </p>
+              )}
             </div>
           )}
           {discoveryMessage && (
