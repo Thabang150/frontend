@@ -589,6 +589,12 @@ export default function BehaviorPage() {
                   </button>
                 </div>
               </div>
+              {screenshotInventory?.captureStatus === 'failed' && screenshotInventory.latestAttempt && (
+                <p className="inventory-error" role="status">
+                  {formatLabel(screenshotInventory.latestAttempt.failureCode)} ·{' '}
+                  {screenshotInventory.latestAttempt.failureMessage}
+                </p>
+              )}
               {screenshotLoading ? (
                 <p className="muted-copy">Loading screenshot status…</p>
               ) : !screenshotInventory?.storageConfigured ? (
@@ -612,7 +618,7 @@ export default function BehaviorPage() {
               ) : selectedScreenshot ? (
                 <p className="muted-copy">The saved screenshot is not available right now.</p>
               ) : screenshotInventory?.captureStatus === 'failed' ? (
-                <p className="muted-copy">The latest capture failed. You can try capturing this page again.</p>
+                <p className="muted-copy">No successful screenshot is available yet.</p>
               ) : (
                 <p className="muted-copy">No screenshot has been captured for this page yet.</p>
               )}

@@ -592,6 +592,12 @@ export type PageScreenshotInventory = {
   captureStatus: PageScreenshotMetadata['status'] | 'not_captured';
   activeCapture?: PageScreenshotMetadata;
   latest?: PageScreenshotMetadata;
+  latestAttempt?: {
+    status: 'failed';
+    failureCode: string;
+    failureMessage: string;
+    createdAt: string;
+  };
   versions: PageScreenshotMetadata[];
   versionCount: number;
 };
