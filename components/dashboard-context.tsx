@@ -181,7 +181,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const selectedWebsite = useMemo(() => {
     if (!params?.websiteId) return websites[0] ?? null;
-    return websites.find((website) => website._id === params.websiteId) ?? websites[0] ?? null;
+    return websites.find((website) => website._id === params.websiteId) ?? null;
   }, [params?.websiteId, websites]);
 
   const value = useMemo<DashboardContextValue>(
