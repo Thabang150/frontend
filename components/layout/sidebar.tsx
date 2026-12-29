@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {
   Activity,
+  BarChart3,
   Code,
   FileText,
   Globe,
@@ -29,11 +30,13 @@ const mainNav = [
   { label: 'Conversions', href: 'conversions', icon: Target },
   { label: 'Audience', href: 'audience', icon: Users },
   { label: 'Reports', href: 'reports', icon: FileText },
+  { label: 'Marketing', href: '/marketing', icon: BarChart3, global: true },
   { label: 'Website Health', href: 'health', icon: ShieldCheck },
   { label: 'Intelligence', href: 'intelligence', icon: Lightbulb },
 ];
 
 const settingsNav = [
+  { label: 'Marketing Integrations', href: '/settings/marketing-integrations', icon: BarChart3, global: true },
   { label: 'Workspace', href: 'settings/workspace', icon: Users },
   { label: 'Members', href: 'settings/workspace/members', icon: Users },
   { label: 'Website', href: 'settings/website', icon: Settings },
@@ -57,6 +60,7 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
     setWorkspaceId,
   } = useDashboard();
   const selectedWorkspaceId = selectedWorkspace?.id ?? selectedWorkspace?._id ?? '';
+  const selectedWebsiteId = selectedWebsite?._id;
   const searchParams = useSearchParams();
   const query = searchParams.toString();
   const queryString = query ? `?${query}` : '';
@@ -67,9 +71,9 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
     .map((part) => part.charAt(0).toUpperCase())
     .join('') || 'U';
 
-  const renderLinks = (items: { label: string; href: string; icon: LucideIcon }[]) =>
+  const renderLinks = (items: { label: string; href: string; icon: LucideIcon; global?: boolean }[]) =>
     items.map((item) => {
-      const path = `${basePath}/${item.href}`;
+      const path = item.global ? item.href : `${basePath}/${item.href}`;
       const active = pathname === path;
       const Icon = item.icon;
 
@@ -97,7 +101,11 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
       tabIndex={-1}
     >
       <div className="route-sidebar-header">
-        <Link href={`${basePath}/overview${queryString}`} className="workspace-brand" onClick={onClose}>
+        <Link
+          href={`${selectedWebsiteId ? `${basePath}/overview` : '/websites'}${queryString}`}
+          className="workspace-brand"
+          onClick={onClose}
+        >
           TMTR20<span>-OS</span>
         </Link>
         <button type="button" className="icon-button mobile-close" onClick={onClose} aria-label="Close workspace navigation">
@@ -123,7 +131,7 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
       </div>
 
       <nav className="route-nav-group" aria-label="Primary navigation">
-        {renderLinks(mainNav)}
+        {renderLinks(mainNav.filter((item) => item.global || selectedWebsiteId))}
       </nav>
 
       <div className="route-nav-divider" />
@@ -131,7 +139,7 @@ export function Sidebar({ basePath, pathname, isOpen, onClose }: SidebarProps) {
       <section className="route-nav-section" aria-label="Settings">
         <h2 className="route-nav-heading">Settings</h2>
         <nav className="route-nav-group" aria-label="Settings navigation">
-          {renderLinks(settingsNav)}
+          {renderLinks(settingsNav.filter((item) => item.global || selectedWebsiteId))}
         </nav>
       </section>
 

@@ -1,0 +1,337 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { LoadingState } from './loading-state';
+import { useDashboard } from './dashboard-context';
+import {
+  disconnectSocialConnection,
+  getWorkspaceSocialConnections,
+  initiateInstagramConnection,
+  initiateYouTubeConnection,
+  syncSocialConnection,
+  type SocialConnectionRecord,
+} from '../lib/api';
+
+const providers = [
+  {
+    id: 'instagram',
+    label: 'Instagram',
+    description: 'Connect a professional Instagram Business or Creator account to view available account and media insights.',
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    description: 'Connect a Google account with an accessible YouTube channel to view public statistics and authorised channel Analytics.',
+  },
+] as const;
+
+function connectionStatusLabel(status: SocialConnectionRecord['status']) {
+  switch (status) {
+    case 'CONNECTED':
+      return 'Connected';
+    case 'REAUTH_REQUIRED':
+      return 'Reauthorization required';
+    case 'DISCONNECTED':
+      return 'Disconnected';
+    default:
+      return 'Connection error';
+  }
+}
+
+export function MarketingIntegrationsPanel() {
+  const { selectedWorkspace, workspaceLoading, workspaceError, refreshWorkspaces } = useDashboard();
+  const workspaceId = selectedWorkspace?.id ?? selectedWorkspace?._id ?? null;
+  const workspaceIdRef = useRef(workspaceId);
+  workspaceIdRef.current = workspaceId;
+  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState<string | null>(null);
+  const [connections, setConnections] = useState<SocialConnectionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const canManage = selectedWorkspace?.role === 'OWNER' || selectedWorkspace?.role === 'ADMIN';
+
+  useEffect(() => {
+    let active = true;
+    setConnections([]);
+    setLoadedWorkspaceId(null);
+    setError(null);
+    setBusyAction(null);
+    if (!workspaceId) {
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setLoading(true);
+    getWorkspaceSocialConnections(workspaceId)
+      .then((nextConnections) => {
+        if (!active) return;
+        setConnections(nextConnections);
+        setLoadedWorkspaceId(workspaceId);
+      })
+      .catch((cause) => {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : 'Marketing integrations could not be loaded.');
+          setLoadedWorkspaceId(workspaceId);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const instagram = params.get('instagram');
+    const youtube = params.get('youtube');
+    if (instagram === 'connected') setNotice('Instagram connected successfully.');
+    if (youtube === 'connected') setNotice('YouTube channel connected successfully.');
+    if (instagram === 'error' || youtube === 'error') {
+      const reason = params.get('reason');
+      const messages: Record<string, string> = {
+        YOUTUBE_CONFIGURATION_MISSING: 'YouTube is not configured on the backend. Contact your workspace administrator.',
+        YOUTUBE_CHANNEL_NOT_FOUND: 'This Google account does not have an accessible YouTube channel.',
+        YOUTUBE_CHANNEL_SELECTION_REQUIRED: 'This Google account has multiple accessible channels; connect an account with one channel.',
+        YOUTUBE_REFRESH_TOKEN_MISSING: 'Google did not grant offline access. Reconnect and approve the requested access.',
+        YOUTUBE_REAUTH_REQUIRED: 'YouTube authorization expired or was revoked. Reconnect the channel.',
+        GOOGLE_ACCESS_DENIED: 'Google authorization was cancelled.',
+        INVALID_OAUTH_STATE: 'The authorization request expired or was already used. Try connecting again.',
+      };
+      setError(messages[reason ?? ''] ?? 'The social account could not be connected.');
+    }
+    if (instagram || youtube) {
+      params.delete('instagram');
+      params.delete('youtube');
+      params.delete('reason');
+      const query = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    }
+  }, []);
+
+  async function reloadConnections(forWorkspace: string) {
+    const nextConnections = await getWorkspaceSocialConnections(forWorkspace);
+    if (workspaceIdRef.current === forWorkspace) {
+      setConnections(nextConnections);
+      setLoadedWorkspaceId(forWorkspace);
+    }
+  }
+
+  async function connect(provider: typeof providers[number]) {
+    if (!workspaceId || !canManage) return;
+    const actionKey = `${workspaceId}:${provider.id}:connect`;
+    setBusyAction(actionKey);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = provider.id === 'youtube'
+        ? await initiateYouTubeConnection(workspaceId)
+        : await initiateInstagramConnection(workspaceId);
+      if (workspaceIdRef.current === workspaceId) window.location.assign(result.authorizationUrl);
+    } catch (cause) {
+      if (workspaceIdRef.current === workspaceId) {
+        setError(cause instanceof Error ? cause.message : `${provider.label} authorization could not be started.`);
+      }
+    } finally {
+      if (workspaceIdRef.current === workspaceId) setBusyAction(null);
+    }
+  }
+
+  async function sync(connection: SocialConnectionRecord, providerLabel: string) {
+    if (!workspaceId || !canManage) return;
+    const actionKey = `${workspaceId}:${connection._id}:sync`;
+    setBusyAction(actionKey);
+    setError(null);
+    setNotice(null);
+    try {
+      await syncSocialConnection(workspaceId, connection._id);
+      await reloadConnections(workspaceId);
+      if (workspaceIdRef.current === workspaceId) setNotice(`${providerLabel} synchronisation completed.`);
+    } catch (cause) {
+      if (workspaceIdRef.current === workspaceId) {
+        setError(cause instanceof Error ? cause.message : `${providerLabel} synchronisation failed.`);
+      }
+    } finally {
+      if (workspaceIdRef.current === workspaceId) setBusyAction(null);
+    }
+  }
+
+  async function disconnect(connection: SocialConnectionRecord, providerLabel: string) {
+    if (!workspaceId || !canManage) return;
+    const actionKey = `${workspaceId}:${connection._id}:disconnect`;
+    setBusyAction(actionKey);
+    setError(null);
+    setNotice(null);
+    try {
+      await disconnectSocialConnection(workspaceId, connection._id);
+      await reloadConnections(workspaceId);
+      if (workspaceIdRef.current === workspaceId) {
+        setNotice(`${providerLabel} disconnected. Historical metrics remain available on the Marketing dashboard.`);
+      }
+    } catch (cause) {
+      if (workspaceIdRef.current === workspaceId) {
+        setError(cause instanceof Error ? cause.message : `${providerLabel} could not be disconnected.`);
+      }
+    } finally {
+      if (workspaceIdRef.current === workspaceId) setBusyAction(null);
+    }
+  }
+
+  if (workspaceLoading || loading || (workspaceId && loadedWorkspaceId !== workspaceId)) {
+    return <LoadingState message="Loading workspace marketing integrations..." />;
+  }
+
+  if (workspaceError) {
+    return (
+      <section className="marketing-empty-state" role="alert">
+        <h2>Workspace unavailable</h2>
+        <p>{workspaceError}</p>
+        <button type="button" className="secondary-button" onClick={() => void refreshWorkspaces()}>Try again</button>
+      </section>
+    );
+  }
+
+  if (!workspaceId || !selectedWorkspace) {
+    return (
+      <section className="marketing-empty-state">
+        <h2>No business workspace selected</h2>
+        <p>Select a workspace from the sidebar before managing marketing integrations.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="marketing-page">
+      <div className="marketing-page-heading">
+        <div>
+          <p className="eyebrow">Settings · {selectedWorkspace.name}</p>
+          <h2>Marketing Integrations</h2>
+          <p className="muted-copy">Connect social accounts to this business workspace. Connections are shared across its websites.</p>
+        </div>
+        <Link className="secondary-button" href="/marketing">View Marketing dashboard</Link>
+      </div>
+
+      {notice && <p className="marketing-notice" role="status">{notice}</p>}
+      {error && <p className="inventory-error" role="alert">{error}</p>}
+      {!canManage && (
+        <p className="muted-copy">Your {selectedWorkspace.role} role can view connection status. An OWNER or ADMIN must connect, sync, or disconnect accounts.</p>
+      )}
+
+      <div className="marketing-provider-list">
+        {providers.map((provider) => {
+          const providerConnections = connections.filter((connection) => connection.platform === provider.id);
+          const canAddConnection = !providerConnections.some((connection) =>
+            connection.status === 'REAUTH_REQUIRED' || connection.status === 'ERROR',
+          ) || providerConnections.some((connection) => connection.status === 'CONNECTED');
+          const connectKey = `${workspaceId}:${provider.id}:connect`;
+          const isConnecting = busyAction === connectKey;
+
+          return (
+            <section className="marketing-provider" key={provider.id} aria-labelledby={`${provider.id}-heading`}>
+              <div className="marketing-provider-heading">
+                <div>
+                  <h3 id={`${provider.id}-heading`}>{provider.label}</h3>
+                  <p className="muted-copy">{provider.description}</p>
+                </div>
+                {canManage && canAddConnection && (
+                  <button
+                    className={providerConnections.some((connection) => connection.status === 'CONNECTED') ? 'secondary-button' : 'primary-button'}
+                    type="button"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => void connect(provider)}
+                  >
+                    {isConnecting
+                      ? 'Starting…'
+                      : providerConnections.some((connection) => connection.status === 'CONNECTED')
+                        ? `Connect another ${provider.label} account`
+                        : `Connect ${provider.label}`}
+                  </button>
+                )}
+              </div>
+
+              {error && providerConnections.length === 0 && (
+                <p className="muted-copy">Connection status could not be confirmed.</p>
+              )}
+              {providerConnections.map((connection) => {
+                const actionPrefix = `${workspaceId}:${connection._id}:`;
+                const isSyncing = busyAction === `${actionPrefix}sync`;
+                const isDisconnecting = busyAction === `${actionPrefix}disconnect`;
+                const isReconnecting = busyAction === `${workspaceId}:${provider.id}:connect`;
+                return (
+                  <article className="marketing-connection" key={connection._id}>
+                    <div className="marketing-connection-identity">
+                      {connection.profileImageUrl ? (
+                        <img src={connection.profileImageUrl} alt="" className="marketing-profile-image" />
+                      ) : (
+                        <span className="marketing-profile-placeholder" aria-hidden="true">
+                          {provider.label.slice(0, 1)}
+                        </span>
+                      )}
+                      <div>
+                        <strong>{connection.accountName || connection.username || `${provider.label} account`}</strong>
+                        {connection.username && <span className="muted-copy">@{connection.username}</span>}
+                        <span className={`marketing-status marketing-status-${connection.status.toLowerCase()}`}>
+                          {connectionStatusLabel(connection.status)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="marketing-connection-details">
+                      {connection.lastSyncedAt
+                        ? <span>Last successful sync {new Date(connection.lastSyncedAt).toLocaleString()}</span>
+                        : <span>{connection.status === 'CONNECTED' ? 'Connected; initial sync has not completed.' : 'No successful sync recorded.'}</span>}
+                      {connection.lastSafeErrorCode && (
+                        <span className="marketing-safe-error">Status: {connection.lastSafeErrorCode}</span>
+                      )}
+                    </div>
+                    {canManage && (
+                      <div className="marketing-connection-actions">
+                        {connection.status === 'CONNECTED' ? (
+                          <button
+                            className="secondary-button compact"
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void sync(connection, provider.label)}
+                          >
+                            {isSyncing ? 'Syncing…' : 'Sync now'}
+                          </button>
+                        ) : connection.status === 'REAUTH_REQUIRED' || connection.status === 'ERROR' ? (
+                          <button
+                            className="secondary-button compact"
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void connect(provider)}
+                          >
+                            {isReconnecting ? 'Starting…' : `Reconnect ${provider.label}`}
+                          </button>
+                        ) : null}
+                        {connection.status !== 'DISCONNECTED' && (
+                          <button
+                            className="secondary-button compact"
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void disconnect(connection, provider.label)}
+                          >
+                            {isDisconnecting ? 'Disconnecting…' : 'Disconnect'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+
+              {providerConnections.length === 0 && (
+                <p className="marketing-provider-empty">No {provider.label} account is connected to this workspace.</p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

@@ -238,6 +238,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     } catch {
       // Workspace selection still applies for this visit.
     }
+    if (pathname === '/marketing' || pathname === '/settings/marketing-integrations') return;
     const nextWebsite = nextWorkspaceWebsites[0];
     if (nextWebsite) {
       const params = new URLSearchParams(searchParams.toString());
@@ -245,7 +246,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     } else {
       router.push('/websites');
     }
-  }, [router, searchParams, websites]);
+  }, [pathname, router, searchParams, websites]);
 
   useEffect(() => {
     if (!workspaces.length || selectedWorkspaceId) return;

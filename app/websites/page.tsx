@@ -25,6 +25,18 @@ function WebsiteEntryRedirect() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
+    const currentParams = new URLSearchParams(window.location.search);
+    const instagramResult = currentParams.get('instagram');
+    const youtubeResult = currentParams.get('youtube');
+    if (instagramResult || youtubeResult) {
+      const callbackParams = new URLSearchParams();
+      if (instagramResult) callbackParams.set('instagram', instagramResult);
+      if (youtubeResult) callbackParams.set('youtube', youtubeResult);
+      const reason = currentParams.get('reason');
+      if (reason) callbackParams.set('reason', reason);
+      router.replace(`/settings/marketing-integrations?${callbackParams.toString()}`);
+      return;
+    }
     if (selectedWebsite?._id) {
       router.replace(`/websites/${selectedWebsite._id}/overview`);
     }

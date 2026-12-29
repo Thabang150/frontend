@@ -18,6 +18,8 @@ const pageTitles: Record<string, string> = {
   conversions: 'Conversions',
   health: 'Website Health',
   intelligence: 'Intelligence',
+  marketing: 'Marketing',
+  'marketing-integrations': 'Marketing Integrations',
   reports: 'Reports',
   tracking: 'Tracking settings',
   funnels: 'Funnels',
@@ -29,17 +31,21 @@ const pageTitles: Record<string, string> = {
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const params = useParams<{ websiteId?: string }>();
   const pathname = usePathname();
-  const { selectedWebsite } = useDashboard();
+  const { selectedWebsite, selectedWorkspace } = useDashboard();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<WorkspaceTheme>('light');
   const wasOpen = useRef(false);
 
   const websiteId = params?.websiteId;
-  const basePath = websiteId ? `/websites/${websiteId}` : '/websites';
+  const selectedWebsiteId = websiteId ?? selectedWebsite?._id;
+  const basePath = selectedWebsiteId ? `/websites/${selectedWebsiteId}` : '/websites';
   const pathSegments = pathname.split('/').filter(Boolean);
   const pageSegment = pathSegments[pathSegments.length - 1] ?? '';
   const pageTitle = pageTitles[pageSegment] ?? 'Website workspace';
-  const websiteDomain = selectedWebsite?.domain || selectedWebsite?.url || selectedWebsite?.name || '';
+  const isMarketingDestination = pathname === '/marketing' || pathname === '/settings/marketing-integrations';
+  const websiteDomain = isMarketingDestination
+    ? selectedWorkspace?.name ?? ''
+    : selectedWebsite?.domain || selectedWebsite?.url || selectedWebsite?.name || '';
 
   useEffect(() => {
     try {
