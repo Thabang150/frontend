@@ -62,6 +62,36 @@ export type BusinessWorkspaceRecord = {
   createdBy?: string;
 };
 
+export type SocialConnectionRecord = {
+  _id: string;
+  platform: 'instagram';
+  platformAccountId: string;
+  accountName?: string;
+  username?: string;
+  accountType?: string;
+  profileImageUrl?: string;
+  status: 'CONNECTED' | 'REAUTH_REQUIRED' | 'DISCONNECTED' | 'ERROR';
+  grantedPermissions: string[];
+  lastConnectedAt?: string;
+  lastSyncedAt?: string;
+  disconnectedAt?: string;
+  lastSafeErrorCode?: string;
+};
+
+export type SocialMetricRecord = {
+  _id: string;
+  scope: 'account' | 'media';
+  scopeId: string;
+  metricName: string;
+  metricValue: number;
+  metricUnit?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  granularity?: string;
+  capturedAt: string;
+  providerMetricIdentifier: string;
+};
+
 export type WorkspaceMemberRecord = {
   id: string;
   userId: string;
@@ -817,6 +847,13 @@ export function revokeWorkspaceInvitation(workspaceId: string, invitationId: str
   });
 }
 
+export function reissueWorkspaceInvitation(workspaceId: string, invitationId: string) {
+  return apiRequest<WorkspaceInvitationRecord & { emailDelivered: boolean }>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/members/invitations/${encodeURIComponent(invitationId)}/reissue`,
+    { method: 'POST' },
+  );
+}
+
 export function changeWorkspaceMemberRole(
   workspaceId: string,
   memberId: string,
@@ -836,9 +873,43 @@ export function removeWorkspaceMember(workspaceId: string, memberId: string) {
 }
 
 export function acceptWorkspaceInvitation(token: string) {
-  return apiRequest(`/workspaces/invitations/${encodeURIComponent(token)}/accept`, {
+  return apiRequest('/workspaces/invitations/accept', {
     method: 'POST',
+    body: JSON.stringify({ token }),
   });
+}
+
+export function getWorkspaceSocialConnections(workspaceId: string) {
+  return apiRequest<SocialConnectionRecord[]>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections`,
+  );
+}
+
+export function initiateInstagramConnection(workspaceId: string) {
+  return apiRequest<{ authorizationUrl: string }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/instagram/authorize`,
+    { method: 'POST' },
+  );
+}
+
+export function syncInstagramConnection(workspaceId: string, connectionId: string) {
+  return apiRequest<{ queued: boolean }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/sync`,
+    { method: 'POST' },
+  );
+}
+
+export function getInstagramConnectionMetrics(workspaceId: string, connectionId: string) {
+  return apiRequest<SocialMetricRecord[]>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/metrics`,
+  );
+}
+
+export function disconnectInstagramConnection(workspaceId: string, connectionId: string) {
+  return apiRequest<null>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export function getWebsitePageDetails(

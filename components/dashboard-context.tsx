@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -117,6 +118,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [websiteLoading, setWebsiteLoading] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [dateRange, setDateRangeState] = useState<DateRange>(defaultRange());
+  const requestGenerationRef = useRef({ websites: 0, workspaces: 0 });
 
   const router = useRouter();
   const pathname = usePathname();
@@ -126,31 +128,38 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const refreshWebsites = useCallback(async () => {
     if (!accessToken) return;
+    const generation = ++requestGenerationRef.current.websites;
     setWebsiteLoading(true);
     setWebsiteError(null);
 
     try {
       const nextWebsites = await apiRequest<WebsiteRecord[]>('/websites');
+      if (requestGenerationRef.current.websites !== generation) return;
       setWebsites(nextWebsites.filter((website) => safeWebsiteStatus(website.status) !== 'archived'));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to load websites';
       setWebsiteError(message);
     } finally {
-      setWebsiteLoading(false);
+      if (requestGenerationRef.current.websites === generation) setWebsiteLoading(false);
     }
   }, [accessToken]);
 
   const refreshWorkspaces = useCallback(async () => {
     if (!accessToken) return;
+    const generation = ++requestGenerationRef.current.workspaces;
     setWorkspaceLoading(true);
     setWorkspaceError(null);
     try {
-      setWorkspaces(await listBusinessWorkspaces());
+      const nextWorkspaces = await listBusinessWorkspaces();
+      if (requestGenerationRef.current.workspaces !== generation) return;
+      setWorkspaces(nextWorkspaces);
     } catch (error) {
       setWorkspaces([]);
-      setWorkspaceError(error instanceof Error ? error.message : 'Unable to load business workspaces.');
+      if (requestGenerationRef.current.workspaces === generation) {
+        setWorkspaceError(error instanceof Error ? error.message : 'Unable to load business workspaces.');
+      }
     } finally {
-      setWorkspaceLoading(false);
+      if (requestGenerationRef.current.workspaces === generation) setWorkspaceLoading(false);
     }
   }, [accessToken]);
 

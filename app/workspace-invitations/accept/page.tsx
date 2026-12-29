@@ -1,22 +1,23 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { AuthGuard } from '../../../components/auth-guard';
 import { LoadingState } from '../../../components/loading-state';
 import { acceptWorkspaceInvitation } from '../../../lib/api';
 
 function AcceptWorkspaceInvitationContent() {
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const token = searchParams.get('token') ?? '';
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const token = fragment.get('token') ?? '';
     if (!token) {
       setError('Invitation token is missing.');
       return;
     }
+    window.history.replaceState(null, '', window.location.pathname);
     acceptWorkspaceInvitation(token)
       .then((result) => {
         const workspaceId = typeof result === 'object' && result && 'workspaceId' in result
@@ -25,7 +26,7 @@ function AcceptWorkspaceInvitationContent() {
         router.replace(workspaceId ? '/websites' : '/');
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : 'Invitation could not be accepted.'));
-  }, [router, token]);
+  }, [router]);
 
   return (
     <AuthGuard>

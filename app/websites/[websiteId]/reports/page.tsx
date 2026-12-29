@@ -93,7 +93,7 @@ export default function ReportsPage() {
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
 
-  const loadLatestReport = async () => {
+  const loadLatestReport = async (signal?: AbortSignal) => {
     if (!selectedWebsite?._id) {
       setLatestReport(null);
       setLoading(false);
@@ -104,7 +104,8 @@ export default function ReportsPage() {
     setError(null);
 
     try {
-      const next = await apiRequest<ReportRecord>(`/websites/${selectedWebsite._id}/reports/latest`);
+      const next = await apiRequest<ReportRecord>(`/websites/${selectedWebsite._id}/reports/latest`, { signal });
+      if (signal?.aborted) return;
       setLatestReport(next);
       setSelectedReportId((current) => current ?? getReportId(next));
     } catch (cause) {
@@ -118,7 +119,7 @@ export default function ReportsPage() {
     }
   };
 
-  const loadHistory = async () => {
+  const loadHistory = async (signal?: AbortSignal) => {
     if (!selectedWebsite?._id) {
       setHistory([]);
       return;
@@ -128,7 +129,8 @@ export default function ReportsPage() {
     setHistoryError(null);
 
     try {
-      const payload = await apiRequest<ReportResponse>(`/websites/${selectedWebsite._id}/reports`);
+      const payload = await apiRequest<ReportResponse>(`/websites/${selectedWebsite._id}/reports`, { signal });
+      if (signal?.aborted) return;
       const nextHistory = unwrapReports(payload);
       setHistory(nextHistory);
       if (!selectedReportId && nextHistory.length) {
@@ -142,18 +144,20 @@ export default function ReportsPage() {
     }
   };
 
-  const refreshReports = async () => {
-    await Promise.all([loadLatestReport(), loadHistory()]);
+  const refreshReports = async (signal?: AbortSignal) => {
+    await Promise.all([loadLatestReport(signal), loadHistory(signal)]);
   };
 
   useEffect(() => {
+    const controller = new AbortController();
     setLatestReport(null);
     setHistory([]);
     setSelectedReportId(null);
     setGenerateError(null);
     setEmailError(null);
     setPdfError(null);
-    void refreshReports();
+    void refreshReports(controller.signal);
+    return () => controller.abort();
   }, [selectedWebsite?._id]);
 
   const generateReport = async () => {

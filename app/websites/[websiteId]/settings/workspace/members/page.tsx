@@ -9,6 +9,7 @@ import {
   getWorkspaceMembers,
   inviteWorkspaceMember,
   removeWorkspaceMember,
+  reissueWorkspaceInvitation,
   revokeWorkspaceInvitation,
   type WorkspaceInvitationRecord,
   type WorkspaceMemberRecord,
@@ -30,17 +31,32 @@ export default function WorkspaceMembersPage() {
 
   useEffect(() => {
     if (!workspaceId) {
+      setMembers([]);
+      setInvitations([]);
       setLoading(false);
       return;
     }
+    let active = true;
+    setMembers([]);
+    setInvitations([]);
+    setError(null);
+    setMessage(null);
     setLoading(true);
     getWorkspaceMembers(workspaceId)
       .then((result) => {
+        if (!active) return;
         setMembers(result.members);
         setInvitations(result.invitations);
       })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Workspace members could not be loaded.'))
-      .finally(() => setLoading(false));
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Workspace members could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [workspaceId]);
 
   async function invite(event: React.FormEvent<HTMLFormElement>) {
@@ -72,6 +88,26 @@ export default function WorkspaceMembersPage() {
       setInvitations((current) => current.filter((invitation) => invitation.id !== invitationId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Invitation could not be revoked.');
+    } finally {
+      setBusy(false);
+    }
+
+  }
+
+  async function reissue(invitationId: string) {
+    if (!workspaceId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const invitation = await reissueWorkspaceInvitation(workspaceId, invitationId);
+      setInvitations((current) => current.map((item) =>
+        item.id === invitation.id ? invitation : item,
+      ));
+      setMessage(invitation.emailDelivered
+        ? 'Invitation reissued and sent.'
+        : 'Invitation reissued, but email delivery is unavailable.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Invitation could not be reissued.');
     } finally {
       setBusy(false);
     }
@@ -195,6 +231,11 @@ export default function WorkspaceMembersPage() {
                           <button type="button" className="secondary-button compact" disabled={busy} onClick={() => void revoke(invitation.id)}>
                             Revoke
                           </button>
+                          {invitation.status === 'PENDING' && (
+                            <button type="button" className="secondary-button compact" disabled={busy} onClick={() => void reissue(invitation.id)}>
+                              Reissue
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -202,6 +243,9 @@ export default function WorkspaceMembersPage() {
                 </tbody>
               </table>
             </div>
+          )}
+          {members.length === 0 && invitations.length === 0 && (
+            <p className="muted-copy">No members or pending invitations.</p>
           )}
         </section>
       )}
