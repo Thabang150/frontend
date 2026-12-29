@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BarChart3, Camera, MousePointer2, ScrollText, Users, Gauge, CheckCircle2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, BarChart3, Camera, CheckCircle2, Copy, Gauge, MousePointer2, RefreshCw, ScrollText, Users } from 'lucide-react';
 import { AuthGuard } from '../../../../components/auth-guard';
 import { LoadingState } from '../../../../components/loading-state';
 import { useDashboard } from '../../../../components/dashboard-context';
@@ -13,7 +13,9 @@ import {
   getWebsitePageInventory,
   queuePageScreenshotCapture,
   refreshWebsitePageInventory,
+  runPageScreenshotDiagnostic,
   type PageScreenshotInventory,
+  type ScreenshotDiagnosticMode,
   type WebsiteBehaviorAnalytics,
   type WebsitePageDiscoveryInfo,
   type WebsitePageInventoryItem,
@@ -21,6 +23,24 @@ import {
 
 const scrollThresholds = [25, 50, 75, 90, 100] as const;
 const inventoryPageSize = 250;
+const screenshotDiagnosticPrefix = '[TMTR20 Screenshot Diagnostics]';
+
+type ScreenshotDiagnosticResult = {
+  mode: ScreenshotDiagnosticMode;
+  succeeded: boolean;
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  httpStatus?: number;
+  captureMode?: ScreenshotDiagnosticMode;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  serverElapsedMs?: number;
+  errorName?: string;
+  errorMessage?: string;
+  errorCode?: string;
+};
 
 const asNumber = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -38,6 +58,29 @@ const formatTiming = (milliseconds: number) => {
   const seconds = totalSeconds % 60;
   return `${minutes}m ${seconds}s`;
 };
+
+function describeScreenshotDiagnosticError(cause: unknown): {
+  errorName: string;
+  errorMessage: string;
+  httpStatus?: number;
+  errorCode?: string;
+} {
+  if (cause instanceof ApiError) {
+    return {
+      errorName: 'ApiError',
+      errorMessage: cause.message,
+      ...(cause.status ? { httpStatus: cause.status } : {}),
+      ...(cause.code ? { errorCode: cause.code } : {}),
+    };
+  }
+  if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+    return { errorName: 'TimeoutError', errorMessage: 'The diagnostic request timed out.' };
+  }
+  if (cause instanceof TypeError) {
+    return { errorName: 'NetworkError', errorMessage: 'The diagnostic request could not reach the backend.' };
+  }
+  return { errorName: 'UnexpectedError', errorMessage: 'An unexpected diagnostic error occurred.' };
+}
 
 function ErrorPanel({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
@@ -77,10 +120,27 @@ export default function BehaviorPage() {
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
   const [recapturingScreenshot, setRecapturingScreenshot] = useState(false);
   const [screenshotReloadVersion, setScreenshotReloadVersion] = useState(0);
+  const [screenshotDiagnosticResults, setScreenshotDiagnosticResults] = useState<ScreenshotDiagnosticResult[] | null>(null);
+  const [screenshotDiagnosticResultTarget, setScreenshotDiagnosticResultTarget] = useState<{
+    websiteId: string;
+    pageId: string;
+  } | null>(null);
+  const [screenshotDiagnosticsRunning, setScreenshotDiagnosticsRunning] = useState(false);
+  const [screenshotDiagnosticCopyStatus, setScreenshotDiagnosticCopyStatus] = useState<string | null>(null);
   const refreshControllerRef = useRef<AbortController | null>(null);
   const morePagesControllerRef = useRef<AbortController | null>(null);
   const previousWebsiteIdRef = useRef<string | null>(null);
   const inventoryPageRef = useRef(1);
+  const screenshotDiagnosticControllerRef = useRef<AbortController | null>(null);
+  const screenshotDiagnosticRunIdRef = useRef(0);
+  const screenshotDiagnosticTargetRef = useRef({
+    websiteId: selectedWebsite?._id ?? null,
+    pageId: selectedPage,
+  });
+  screenshotDiagnosticTargetRef.current = {
+    websiteId: selectedWebsite?._id ?? null,
+    pageId: selectedPage,
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -246,9 +306,30 @@ export default function BehaviorPage() {
     return () => controller.abort();
   }, [selectedWebsite?._id, selectedPage, screenshotReloadVersion]);
 
+  useEffect(() => {
+    screenshotDiagnosticRunIdRef.current += 1;
+    screenshotDiagnosticControllerRef.current?.abort();
+    screenshotDiagnosticControllerRef.current = null;
+    setScreenshotDiagnosticResults(null);
+    setScreenshotDiagnosticResultTarget(null);
+    setScreenshotDiagnosticsRunning(false);
+    setScreenshotDiagnosticCopyStatus(null);
+    return () => {
+      screenshotDiagnosticRunIdRef.current += 1;
+      screenshotDiagnosticControllerRef.current?.abort();
+      screenshotDiagnosticControllerRef.current = null;
+    };
+  }, [selectedWebsite?._id, selectedPage]);
+
   const selectedScreenshot = screenshotInventory?.versions.find(
     (version) => version.id === selectedScreenshotId,
   ) ?? screenshotInventory?.latest;
+  const visibleScreenshotDiagnosticResults =
+    screenshotDiagnosticResultTarget &&
+    screenshotDiagnosticResultTarget.websiteId === selectedWebsite?._id &&
+    screenshotDiagnosticResultTarget.pageId === selectedPage
+      ? screenshotDiagnosticResults
+      : null;
 
   useEffect(() => {
     const websiteId = selectedWebsite?._id;
@@ -371,6 +452,186 @@ export default function BehaviorPage() {
       setScreenshotError(cause instanceof ApiError ? cause.message : 'Screenshot capture could not be queued.');
     } finally {
       setRecapturingScreenshot(false);
+    }
+  }
+
+  async function runScreenshotDiagnostics() {
+    const websiteId = selectedWebsite?._id;
+    const pageId = selectedPage;
+    if (
+      !websiteId ||
+      pageId === 'all' ||
+      !selectedPageRecord ||
+      screenshotDiagnosticControllerRef.current
+    ) return;
+
+    const controller = new AbortController();
+    const runId = ++screenshotDiagnosticRunIdRef.current;
+    screenshotDiagnosticControllerRef.current = controller;
+    const isCurrentRun = () =>
+      screenshotDiagnosticRunIdRef.current === runId &&
+      screenshotDiagnosticTargetRef.current.websiteId === websiteId &&
+      screenshotDiagnosticTargetRef.current.pageId === pageId &&
+      !controller.signal.aborted;
+    const results: ScreenshotDiagnosticResult[] = [];
+    const runStartedAt = new Date().toISOString();
+    setScreenshotDiagnosticsRunning(true);
+    setScreenshotDiagnosticResults([]);
+    setScreenshotDiagnosticResultTarget({ websiteId, pageId });
+    setScreenshotDiagnosticCopyStatus(null);
+
+    console.groupCollapsed(`${screenshotDiagnosticPrefix} run`);
+    console.info({
+      event: 'run_started',
+      websiteId,
+      pageId,
+      startedAt: runStartedAt,
+      modes: ['viewport', 'full_page'],
+    });
+
+    try {
+      for (const mode of ['viewport', 'full_page'] as const) {
+        if (!isCurrentRun()) return;
+        const startedAt = new Date().toISOString();
+        const startClock = performance.now();
+        console.groupCollapsed(`${screenshotDiagnosticPrefix} ${mode}`);
+        try {
+          console.info({ event: 'attempt_started', websiteId, pageId, mode, startedAt });
+          let result: ScreenshotDiagnosticResult;
+          try {
+            const diagnostic = await runPageScreenshotDiagnostic(
+              websiteId,
+              pageId,
+              mode,
+              controller.signal,
+            );
+            const completedAt = new Date().toISOString();
+            result = {
+              mode,
+              succeeded: true,
+              startedAt,
+              completedAt,
+              durationMs: Math.round(performance.now() - startClock),
+              httpStatus: diagnostic.httpStatus,
+              ...(diagnostic.captureMode ? { captureMode: diagnostic.captureMode } : {}),
+              ...(diagnostic.width !== undefined ? { width: diagnostic.width } : {}),
+              ...(diagnostic.height !== undefined ? { height: diagnostic.height } : {}),
+              bytes: diagnostic.bytes ?? diagnostic.image.size,
+              ...(diagnostic.elapsedMs !== undefined
+                ? { serverElapsedMs: diagnostic.elapsedMs }
+                : {}),
+            };
+          } catch (cause: unknown) {
+            const error = describeScreenshotDiagnosticError(cause);
+            if (controller.signal.aborted || !isCurrentRun()) {
+              console.warn({
+                event: 'attempt_cancelled',
+                websiteId,
+                pageId,
+                mode,
+                startedAt,
+                completedAt: new Date().toISOString(),
+                durationMs: Math.round(performance.now() - startClock),
+                errorName: 'AbortError',
+                errorMessage: 'The selected website or page changed during this diagnostic.',
+              });
+              return;
+            }
+            result = {
+              mode,
+              succeeded: false,
+              startedAt,
+              completedAt: new Date().toISOString(),
+              durationMs: Math.round(performance.now() - startClock),
+              ...(error.httpStatus !== undefined ? { httpStatus: error.httpStatus } : {}),
+              errorName: error.errorName,
+              errorMessage: error.errorMessage,
+              ...(error.errorCode ? { errorCode: error.errorCode } : {}),
+            };
+          }
+
+          if (!isCurrentRun()) {
+            console.warn({
+              event: 'attempt_cancelled',
+              websiteId,
+              pageId,
+              mode,
+              startedAt,
+              completedAt: new Date().toISOString(),
+              durationMs: Math.round(performance.now() - startClock),
+              errorName: 'AbortError',
+              errorMessage: 'The selected website or page changed during this diagnostic.',
+            });
+            return;
+          }
+
+          results.push(result);
+          setScreenshotDiagnosticResults([...results]);
+          const logResult = {
+            event: result.succeeded ? 'attempt_succeeded' : 'attempt_failed',
+            websiteId,
+            pageId,
+            ...result,
+          };
+          if (result.succeeded) console.info(logResult);
+          else console.warn(logResult);
+        } finally {
+          console.groupEnd();
+        }
+      }
+
+      if (isCurrentRun()) {
+        console.info({
+          event: 'run_summary',
+          websiteId,
+          pageId,
+          startedAt: runStartedAt,
+          completedAt: new Date().toISOString(),
+          results,
+        });
+      }
+    } finally {
+      console.groupEnd();
+      if (screenshotDiagnosticRunIdRef.current === runId) {
+        if (screenshotDiagnosticControllerRef.current === controller) {
+          screenshotDiagnosticControllerRef.current = null;
+        }
+        setScreenshotDiagnosticsRunning(false);
+      }
+    }
+  }
+
+  async function copyScreenshotDiagnosticReport() {
+    const websiteId = selectedWebsite?._id;
+    const pageId = selectedPage;
+    const results = visibleScreenshotDiagnosticResults;
+    if (!websiteId || !results?.length) return;
+    if (!navigator.clipboard?.writeText) {
+      setScreenshotDiagnosticCopyStatus('Clipboard access is unavailable in this browser.');
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({
+        prefix: screenshotDiagnosticPrefix,
+        websiteId,
+        pageId,
+        generatedAt: new Date().toISOString(),
+        results,
+      }, null, 2));
+      if (
+        screenshotDiagnosticTargetRef.current.websiteId === websiteId &&
+        screenshotDiagnosticTargetRef.current.pageId === pageId
+      ) {
+        setScreenshotDiagnosticCopyStatus('Diagnostic report copied.');
+      }
+    } catch {
+      if (
+        screenshotDiagnosticTargetRef.current.websiteId === websiteId &&
+        screenshotDiagnosticTargetRef.current.pageId === pageId
+      ) {
+        setScreenshotDiagnosticCopyStatus('The diagnostic report could not be copied.');
+      }
     }
   }
 
@@ -640,6 +901,76 @@ export default function BehaviorPage() {
                   The page exceeded full-page capture dimensions; this snapshot shows the desktop viewport only.
                 </p>
               )}
+              <div className="page-screenshot-diagnostics">
+                <div className="page-screenshot-actions">
+                  <button
+                    type="button"
+                    className="secondary-button compact"
+                    onClick={() => void runScreenshotDiagnostics()}
+                    disabled={
+                      screenshotDiagnosticsRunning ||
+                      selectedPage === 'all' ||
+                      !selectedWebsite?._id ||
+                      !selectedPageRecord
+                    }
+                  >
+                    <RefreshCw size={13} className={screenshotDiagnosticsRunning ? 'spin' : undefined} />
+                    Run screenshot diagnostics
+                  </button>
+                  {visibleScreenshotDiagnosticResults?.length === 2 && !screenshotDiagnosticsRunning && (
+                    <button
+                      type="button"
+                      className="secondary-button compact"
+                      onClick={() => void copyScreenshotDiagnosticReport()}
+                    >
+                      <Copy size={13} />
+                      Copy diagnostic report
+                    </button>
+                  )}
+                </div>
+                {screenshotDiagnosticsRunning && (
+                  <p className="muted-copy" role="status">
+                    Running viewport capture, then full-page capture sequentially…
+                  </p>
+                )}
+                {visibleScreenshotDiagnosticResults && (
+                  <div className="page-screenshot-diagnostic-results" aria-live="polite">
+                    {visibleScreenshotDiagnosticResults.map((result) => (
+                      <div className="page-screenshot-diagnostic-result" key={result.mode}>
+                        <span className={`audit-status ${result.succeeded ? 'pass' : 'attention'}`}>
+                          {result.succeeded
+                            ? <CheckCircle2 size={12} aria-hidden="true" />
+                            : <AlertTriangle size={12} aria-hidden="true" />}
+                          {formatLabel(result.mode)} · {result.succeeded ? 'Succeeded' : 'Failed'}
+                        </span>
+                        <div>
+                          <p className="muted-copy">
+                            {result.durationMs.toLocaleString()} ms
+                            {result.httpStatus !== undefined ? ` · HTTP ${result.httpStatus}` : ''}
+                            {result.captureMode ? ` · ${formatLabel(result.captureMode)}` : ''}
+                            {result.width !== undefined && result.height !== undefined
+                              ? ` · ${result.width} × ${result.height}`
+                              : ''}
+                            {result.bytes !== undefined ? ` · ${result.bytes.toLocaleString()} bytes` : ''}
+                            {result.serverElapsedMs !== undefined
+                              ? ` · server ${result.serverElapsedMs.toLocaleString()} ms`
+                              : ''}
+                          </p>
+                          {result.errorMessage && (
+                            <p className="inventory-error" role="alert">
+                              {result.errorCode ? `${formatLabel(result.errorCode)} · ` : ''}
+                              {result.errorMessage}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {screenshotDiagnosticCopyStatus && (
+                  <p className="muted-copy" role="status">{screenshotDiagnosticCopyStatus}</p>
+                )}
+              </div>
             </div>
           )}
           {discoveryMessage && (

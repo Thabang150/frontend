@@ -608,6 +608,18 @@ export type PageScreenshotCaptureRequest = {
   capture: PageScreenshotMetadata;
 };
 
+export type ScreenshotDiagnosticMode = 'viewport' | 'full_page';
+
+export type PageScreenshotDiagnosticResponse = {
+  image: Blob;
+  httpStatus: number;
+  captureMode?: ScreenshotDiagnosticMode;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  elapsedMs?: number;
+};
+
 export type WebsiteAnalyticsFinding = {
   id: string;
   severity: 'low' | 'medium' | 'high';
@@ -781,6 +793,43 @@ export function getPageScreenshotImage(
     `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}/screenshots/${encodeURIComponent(screenshotId)}/content`,
     { signal },
   );
+}
+
+export async function runPageScreenshotDiagnostic(
+  websiteId: string,
+  pageId: string,
+  mode: ScreenshotDiagnosticMode,
+  signal?: AbortSignal,
+): Promise<PageScreenshotDiagnosticResponse> {
+  const path = `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}/screenshots/diagnostic`;
+  const response = await authenticatedApiRequest(
+    path,
+    { method: 'POST', body: JSON.stringify({ mode }), signal },
+    false,
+  );
+  const image = await response.blob();
+  const responseMode = response.headers.get('X-Screenshot-Diagnostic-Mode');
+  const width = parseDiagnosticHeaderNumber(response.headers.get('X-Screenshot-Width'));
+  const height = parseDiagnosticHeaderNumber(response.headers.get('X-Screenshot-Height'));
+  const bytes = parseDiagnosticHeaderNumber(response.headers.get('X-Screenshot-Bytes'));
+  const elapsedMs = parseDiagnosticHeaderNumber(response.headers.get('X-Screenshot-Elapsed-Ms'));
+  return {
+    image,
+    httpStatus: response.status,
+    ...(responseMode === 'viewport' || responseMode === 'full_page'
+      ? { captureMode: responseMode }
+      : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(bytes !== undefined ? { bytes } : {}),
+    ...(elapsedMs !== undefined ? { elapsedMs } : {}),
+  };
+}
+
+function parseDiagnosticHeaderNumber(value: string | null): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
 type PasswordRecoveryResponse = {
