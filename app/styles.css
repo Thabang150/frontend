@@ -1659,6 +1659,36 @@ input:focus, select:focus {
 .inventory-page-detail {
   overflow-wrap: anywhere;
 }
+.page-screenshot-viewer {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+.page-screenshot-heading,
+.page-screenshot-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.page-screenshot-heading {
+  justify-content: space-between;
+}
+.page-screenshot-heading > .muted-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.page-screenshot-image {
+  max-height: 520px;
+  width: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  object-position: top left;
+}
 .inventory-error {
   margin: 0;
   color: var(--color-danger-text);

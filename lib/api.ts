@@ -351,6 +351,25 @@ export function refreshAccessToken(): Promise<string | null> {
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}, retry = false): Promise<T> {
+  const response = await authenticatedApiRequest(path, options, retry);
+  const payload = await parseJsonBody(response);
+  return (payload && 'data' in payload ? payload.data : payload) as T;
+}
+
+export async function apiRequestBlob(
+  path: string,
+  options: RequestInit = {},
+  retry = false,
+): Promise<Blob> {
+  const response = await authenticatedApiRequest(path, options, retry);
+  return response.blob();
+}
+
+async function authenticatedApiRequest(
+  path: string,
+  options: RequestInit,
+  retry: boolean,
+): Promise<Response> {
   const session = getStoredSession();
   const accessToken = session.accessToken;
 
@@ -371,9 +390,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
     },
   });
 
-  const payload = await parseJsonBody(response);
-
   if (!response.ok) {
+    const payload = await parseJsonBody(response);
     const message = payload?.error?.message ?? payload?.message ?? 'Request failed';
 
     const refreshablePath = !['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'].includes(path);
@@ -383,13 +401,13 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
         latestSession.accessToken &&
         (latestSession.accessToken !== session.accessToken || latestSession.refreshToken !== session.refreshToken)
       ) {
-        return apiRequest<T>(path, options, true);
+        return authenticatedApiRequest(path, options, true);
       }
 
       try {
         const refreshedToken = await refreshAccessToken();
         if (refreshedToken) {
-          return apiRequest<T>(path, options, true);
+          return authenticatedApiRequest(path, options, true);
         }
       } catch (refreshError) {
         if (!(refreshError instanceof ApiError && refreshError.status === 401)) {
@@ -406,7 +424,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
     throw new ApiError(response.status, message, payload);
   }
 
-  return (payload && 'data' in payload ? payload.data : payload) as T;
+  return response;
 }
 
 export type AnalyticsDateRange = {
@@ -556,6 +574,33 @@ export type WebsitePageDetails = Omit<WebsitePageInventoryItem, 'pageViews'> & {
   pageViews?: number;
 };
 
+export type PageScreenshotMetadata = {
+  id: string;
+  canonicalPageKey: string;
+  captureVersion: number;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  capturedAt?: string;
+  viewport: { width: number; height: number };
+  dimensions?: { width: number; height: number };
+  snapshotId?: string;
+  failureCode?: string;
+  failureMessage?: string;
+};
+
+export type PageScreenshotInventory = {
+  storageConfigured: boolean;
+  captureStatus: PageScreenshotMetadata['status'] | 'not_captured';
+  activeCapture?: PageScreenshotMetadata;
+  latest?: PageScreenshotMetadata;
+  versions: PageScreenshotMetadata[];
+  versionCount: number;
+};
+
+export type PageScreenshotCaptureRequest = {
+  queued: boolean;
+  capture: PageScreenshotMetadata;
+};
+
 export type WebsiteAnalyticsFinding = {
   id: string;
   severity: 'low' | 'medium' | 'high';
@@ -698,6 +743,36 @@ export function refreshWebsitePageInventory(websiteId: string, signal?: AbortSig
   return apiRequest<WebsitePageInventoryRefresh>(
     `/websites/${encodeURIComponent(websiteId)}/pages/refresh`,
     { method: 'POST', signal },
+  );
+}
+
+export function getPageScreenshotInventory(
+  websiteId: string,
+  pageId: string,
+  signal?: AbortSignal,
+) {
+  return apiRequest<PageScreenshotInventory>(
+    `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}/screenshots`,
+    { signal },
+  );
+}
+
+export function queuePageScreenshotCapture(websiteId: string, pageId: string, signal?: AbortSignal) {
+  return apiRequest<PageScreenshotCaptureRequest>(
+    `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}/screenshots`,
+    { method: 'POST', signal },
+  );
+}
+
+export function getPageScreenshotImage(
+  websiteId: string,
+  pageId: string,
+  screenshotId: string,
+  signal?: AbortSignal,
+) {
+  return apiRequestBlob(
+    `/websites/${encodeURIComponent(websiteId)}/pages/${encodeURIComponent(pageId)}/screenshots/${encodeURIComponent(screenshotId)}/content`,
+    { signal },
   );
 }
 

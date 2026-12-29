@@ -1,15 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BarChart3, MousePointer2, ScrollText, Users, Gauge, CheckCircle2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, BarChart3, Camera, MousePointer2, ScrollText, Users, Gauge, CheckCircle2, RefreshCw } from 'lucide-react';
 import { AuthGuard } from '../../../../components/auth-guard';
 import { LoadingState } from '../../../../components/loading-state';
 import { useDashboard } from '../../../../components/dashboard-context';
 import {
   ApiError,
   getWebsiteBehavior,
+  getPageScreenshotImage,
+  getPageScreenshotInventory,
   getWebsitePageInventory,
+  queuePageScreenshotCapture,
   refreshWebsitePageInventory,
+  type PageScreenshotInventory,
   type WebsiteBehaviorAnalytics,
   type WebsitePageDiscoveryInfo,
   type WebsitePageInventoryItem,
@@ -65,6 +69,14 @@ export default function BehaviorPage() {
   const [refreshingInventory, setRefreshingInventory] = useState(false);
   const [loadingMorePages, setLoadingMorePages] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [screenshotInventory, setScreenshotInventory] = useState<PageScreenshotInventory | null>(null);
+  const [screenshotImageUrl, setScreenshotImageUrl] = useState<string | null>(null);
+  const [selectedScreenshotId, setSelectedScreenshotId] = useState<string | null>(null);
+  const [screenshotLoading, setScreenshotLoading] = useState(false);
+  const [screenshotImageLoading, setScreenshotImageLoading] = useState(false);
+  const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [recapturingScreenshot, setRecapturingScreenshot] = useState(false);
+  const [screenshotReloadVersion, setScreenshotReloadVersion] = useState(0);
   const refreshControllerRef = useRef<AbortController | null>(null);
   const morePagesControllerRef = useRef<AbortController | null>(null);
   const previousWebsiteIdRef = useRef<string | null>(null);
@@ -201,6 +213,90 @@ export default function BehaviorPage() {
     return heatmapClicks.filter((point) => point.canonicalPageKey === selectedPageRecord?.canonicalPageKey);
   }, [heatmapClicks, selectedPage, selectedPageRecord?.canonicalPageKey]);
 
+  useEffect(() => {
+    const websiteId = selectedWebsite?._id;
+    if (!websiteId || selectedPage === 'all') {
+      setScreenshotInventory(null);
+      setScreenshotImageUrl(null);
+      setSelectedScreenshotId(null);
+      setScreenshotError(null);
+      setScreenshotLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setScreenshotInventory(null);
+    setScreenshotImageUrl(null);
+    setSelectedScreenshotId(null);
+    setScreenshotLoading(true);
+    setScreenshotError(null);
+    void getPageScreenshotInventory(websiteId, selectedPage, controller.signal)
+      .then((inventory) => {
+        if (controller.signal.aborted) return;
+        setScreenshotInventory(inventory);
+        setSelectedScreenshotId(inventory.latest?.id ?? null);
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setScreenshotError(cause instanceof ApiError ? cause.message : 'Screenshot details could not be loaded.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setScreenshotLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedWebsite?._id, selectedPage, screenshotReloadVersion]);
+
+  const selectedScreenshot = screenshotInventory?.versions.find(
+    (version) => version.id === selectedScreenshotId,
+  ) ?? screenshotInventory?.latest;
+
+  useEffect(() => {
+    const websiteId = selectedWebsite?._id;
+    if (
+      !websiteId ||
+      selectedPage === 'all' ||
+      !screenshotInventory?.storageConfigured ||
+      !selectedScreenshot
+    ) {
+      setScreenshotImageUrl(null);
+      setScreenshotImageLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let imageUrl: string | null = null;
+    setScreenshotImageUrl(null);
+    setScreenshotImageLoading(true);
+    setScreenshotError(null);
+    void getPageScreenshotImage(websiteId, selectedPage, selectedScreenshot.id, controller.signal)
+      .then((image) => {
+        if (controller.signal.aborted) return;
+        imageUrl = URL.createObjectURL(image);
+        setScreenshotImageUrl(imageUrl);
+        setScreenshotImageLoading(false);
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setScreenshotImageLoading(false);
+          setScreenshotError(cause instanceof ApiError ? cause.message : 'The screenshot image could not be loaded.');
+        }
+      });
+    return () => {
+      controller.abort();
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    };
+  }, [selectedWebsite?._id, selectedPage, selectedScreenshot?.id, screenshotInventory?.storageConfigured]);
+
+  useEffect(() => {
+    const status = screenshotInventory?.activeCapture?.status;
+    if (status !== 'pending' && status !== 'running') return;
+    const timer = window.setTimeout(
+      () => setScreenshotReloadVersion((version) => version + 1),
+      5_000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [screenshotInventory?.activeCapture?.status, screenshotReloadVersion]);
+
   async function refreshInventory() {
     const websiteId = selectedWebsite?._id;
     if (!websiteId) return;
@@ -260,6 +356,21 @@ export default function BehaviorPage() {
         morePagesControllerRef.current = null;
         setLoadingMorePages(false);
       }
+    }
+  }
+
+  async function recaptureSelectedPage() {
+    const websiteId = selectedWebsite?._id;
+    if (!websiteId || selectedPage === 'all') return;
+    setRecapturingScreenshot(true);
+    setScreenshotError(null);
+    try {
+      await queuePageScreenshotCapture(websiteId, selectedPage);
+      setScreenshotReloadVersion((version) => version + 1);
+    } catch (cause: unknown) {
+      setScreenshotError(cause instanceof ApiError ? cause.message : 'Screenshot capture could not be queued.');
+    } finally {
+      setRecapturingScreenshot(false);
     }
   }
 
@@ -434,6 +545,86 @@ export default function BehaviorPage() {
               {selectedPageRecord.displayUrl} · {selectedPageRecord.pageViews.toLocaleString()} page views ·
               {' '}{selectedPageRecord.status} · discovered via {selectedPageRecord.discoverySources.join(', ')}
             </p>
+          )}
+          {selectedPageRecord && (
+            <div className="page-screenshot-viewer">
+              <div className="page-screenshot-heading">
+                <p className="muted-copy">
+                  <Camera size={14} aria-hidden="true" />
+                  Screenshot · {formatLabel(screenshotInventory?.activeCapture?.status ?? screenshotInventory?.captureStatus ?? 'not_captured')}
+                </p>
+                <div className="page-screenshot-actions">
+                  {Boolean(screenshotInventory && screenshotInventory.versions.length > 1) && (
+                    <select
+                      className="toolbar-select compact-select"
+                      aria-label="Select screenshot version"
+                      value={selectedScreenshot?.id ?? ''}
+                      onChange={(event) => setSelectedScreenshotId(event.target.value)}
+                    >
+                      {screenshotInventory?.versions.map((version) => (
+                        <option key={version.id} value={version.id}>
+                          Version {version.captureVersion} · {version.capturedAt ? new Date(version.capturedAt).toLocaleString() : 'Unknown date'}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary-button compact"
+                    onClick={() => void recaptureSelectedPage()}
+                    disabled={
+                      screenshotLoading ||
+                      recapturingScreenshot ||
+                      !screenshotInventory?.storageConfigured ||
+                      screenshotInventory?.activeCapture?.status === 'pending' ||
+                      screenshotInventory?.activeCapture?.status === 'running'
+                    }
+                  >
+                    <RefreshCw size={13} className={recapturingScreenshot ? 'spin' : undefined} />
+                    {recapturingScreenshot
+                      ? 'Queueing…'
+                      : screenshotInventory?.latest
+                        ? 'Capture again'
+                        : 'Capture screenshot'}
+                  </button>
+                </div>
+              </div>
+              {screenshotLoading ? (
+                <p className="muted-copy">Loading screenshot status…</p>
+              ) : !screenshotInventory?.storageConfigured ? (
+                <p className="muted-copy">Private screenshot storage is not configured yet.</p>
+              ) : screenshotError ? (
+                <p className="inventory-error" role="alert">{screenshotError}</p>
+              ) : screenshotImageLoading ? (
+                <p className="muted-copy">Loading saved screenshot…</p>
+              ) : screenshotImageUrl ? (
+                <img
+                  className="page-screenshot-image"
+                  src={screenshotImageUrl}
+                  alt={`Screenshot of ${selectedPageRecord.title || selectedPageRecord.displayPath}`}
+                />
+              ) : screenshotInventory?.activeCapture ? (
+                <p className="muted-copy">
+                  {screenshotInventory.activeCapture.status === 'pending'
+                    ? 'Screenshot capture is queued.'
+                    : 'Screenshot capture is in progress.'}
+                </p>
+              ) : selectedScreenshot ? (
+                <p className="muted-copy">The saved screenshot is not available right now.</p>
+              ) : screenshotInventory?.captureStatus === 'failed' ? (
+                <p className="muted-copy">The latest capture failed. You can try capturing this page again.</p>
+              ) : (
+                <p className="muted-copy">No screenshot has been captured for this page yet.</p>
+              )}
+              {selectedScreenshot?.capturedAt && (
+                <p className="muted-copy">
+                  Selected snapshot: {new Date(selectedScreenshot.capturedAt).toLocaleString()} ·
+                  {' '}{selectedScreenshot.dimensions?.width ?? selectedScreenshot.viewport.width} ×
+                  {' '}{selectedScreenshot.dimensions?.height ?? selectedScreenshot.viewport.height} ·
+                  {' '}not matched to the selected analytics period
+                </p>
+              )}
+            </div>
           )}
           {discoveryMessage && (
             <div className="muted-copy" role="status">
