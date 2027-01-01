@@ -32,6 +32,8 @@ function WebsiteEntryRedirect() {
       const callbackParams = new URLSearchParams();
       if (instagramResult) callbackParams.set('instagram', instagramResult);
       if (youtubeResult) callbackParams.set('youtube', youtubeResult);
+      const workspaceId = currentParams.get('workspaceId');
+      if (workspaceId) callbackParams.set('workspaceId', workspaceId);
       const reason = currentParams.get('reason');
       if (reason) callbackParams.set('reason', reason);
       router.replace(`/settings/marketing-integrations?${callbackParams.toString()}`);

@@ -40,7 +40,14 @@ function connectionStatusLabel(status: SocialConnectionRecord['status']) {
 }
 
 export function MarketingIntegrationsPanel() {
-  const { selectedWorkspace, workspaceLoading, workspaceError, refreshWorkspaces } = useDashboard();
+  const {
+    selectedWorkspace,
+    workspaces,
+    workspaceLoading,
+    workspaceError,
+    refreshWorkspaces,
+    setWorkspaceId,
+  } = useDashboard();
   const workspaceId = selectedWorkspace?.id ?? selectedWorkspace?._id ?? null;
   const workspaceIdRef = useRef(workspaceId);
   workspaceIdRef.current = workspaceId;
@@ -50,7 +57,24 @@ export function MarketingIntegrationsPanel() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [callbackWorkspaceId, setCallbackWorkspaceId] = useState<string | null>(null);
   const canManage = selectedWorkspace?.role === 'OWNER' || selectedWorkspace?.role === 'ADMIN';
+
+  useEffect(() => {
+    if (!callbackWorkspaceId) return;
+    const callbackWorkspace = workspaces.find((workspace) =>
+      (workspace.id ?? workspace._id) === callbackWorkspaceId,
+    );
+    if (callbackWorkspace) {
+      if (workspaceId !== callbackWorkspaceId) setWorkspaceId(callbackWorkspaceId);
+      setCallbackWorkspaceId(null);
+      return;
+    }
+    if (!workspaceLoading && !workspaceError && workspaces.length > 0) {
+      setError('YouTube connected successfully, but its workspace is not available to this account.');
+      setCallbackWorkspaceId(null);
+    }
+  }, [callbackWorkspaceId, setWorkspaceId, workspaceError, workspaceId, workspaceLoading, workspaces]);
 
   useEffect(() => {
     let active = true;
@@ -91,7 +115,11 @@ export function MarketingIntegrationsPanel() {
     const instagram = params.get('instagram');
     const youtube = params.get('youtube');
     if (instagram === 'connected') setNotice('Instagram connected successfully.');
-    if (youtube === 'connected') setNotice('YouTube channel connected successfully.');
+    if (youtube === 'connected') {
+      setNotice('YouTube channel connected successfully.');
+      const callbackWorkspace = params.get('workspaceId');
+      if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+    }
     if (instagram === 'error' || youtube === 'error') {
       const reason = params.get('reason');
       const messages: Record<string, string> = {
@@ -100,6 +128,9 @@ export function MarketingIntegrationsPanel() {
         YOUTUBE_CHANNEL_SELECTION_REQUIRED: 'This Google account has multiple accessible channels; connect an account with one channel.',
         YOUTUBE_REFRESH_TOKEN_MISSING: 'Google did not grant offline access. Reconnect and approve the requested access.',
         YOUTUBE_REAUTH_REQUIRED: 'YouTube authorization expired or was revoked. Reconnect the channel.',
+        YOUTUBE_NETWORK_ERROR: 'The backend could not reach Google. Try connecting again shortly.',
+        YOUTUBE_TOKEN_REQUEST_FAILED: 'Google rejected the token exchange. Check the OAuth client and callback configuration.',
+        YOUTUBE_API_ERROR: 'YouTube could not complete the connection. Ask an administrator to check the YouTube callback stage in backend logs.',
         GOOGLE_ACCESS_DENIED: 'Google authorization was cancelled.',
         INVALID_OAUTH_STATE: 'The authorization request expired or was already used. Try connecting again.',
       };
@@ -109,6 +140,7 @@ export function MarketingIntegrationsPanel() {
       params.delete('instagram');
       params.delete('youtube');
       params.delete('reason');
+      params.delete('workspaceId');
       const query = params.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
     }
