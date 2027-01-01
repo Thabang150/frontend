@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff, Moon, Sun } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from './auth-provider';
 import { ApiError, isNetworkError, requestPasswordReset } from '../lib/api';
@@ -327,6 +328,10 @@ export function AuthScreen({
 
         <footer className="login-footer">
           <span>© {new Date().getFullYear()} TMTR20 Analytics</span>
+          <nav className="login-footer-links" aria-label="Legal policies">
+            <Link href="/privacy-policy">Privacy Policy</Link>
+            <Link href="/terms-of-service">Terms of Service</Link>
+          </nav>
           <span className="login-footer-note">BUSINESS PERFORMANCE, MADE CLEAR</span>
         </footer>
       </div>
