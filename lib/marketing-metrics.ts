@@ -1,6 +1,6 @@
 import type { SocialMetricRecord } from './api';
 
-export type MarketingPlatform = 'instagram' | 'youtube';
+export type MarketingPlatform = 'instagram' | 'youtube' | 'facebook';
 export type MetricCategory = 'analytics' | 'public' | 'account' | 'media';
 export type MetricAggregation = 'sum' | 'latest';
 
@@ -40,22 +40,34 @@ const instagramMetrics: Record<string, MetricPresentation> = {
   profile_activity: { label: 'Profile activity', category: 'media', aggregation: 'latest' },
 };
 
+const facebookMetrics: Record<string, MetricPresentation> = {
+  page_media_view: { label: 'Page media views', category: 'analytics', aggregation: 'sum' },
+  page_total_media_view_unique: { label: 'Unique Page media viewers', category: 'analytics', aggregation: 'latest' },
+  page_post_engagements: { label: 'Post engagements', category: 'analytics', aggregation: 'sum' },
+  page_follows: { label: 'Page followers', category: 'analytics', aggregation: 'latest' },
+  page_total_actions: { label: 'Page action clicks', category: 'analytics', aggregation: 'sum' },
+};
+
 export function describeMetric(
   platform: MarketingPlatform,
   metric: Pick<SocialMetricRecord, 'metricName' | 'providerMetricIdentifier' | 'scope'>,
 ): MetricPresentation {
-  const definitions = platform === 'youtube' ? youtubeMetrics : instagramMetrics;
+  const definitions = platform === 'youtube'
+    ? youtubeMetrics
+    : platform === 'facebook' ? facebookMetrics : instagramMetrics;
   const known = definitions[metric.metricName];
   if (known) return known;
   const category = platform === 'youtube'
     ? metric.providerMetricIdentifier.startsWith('youtube_data_api.statistics.')
       ? 'public'
       : 'analytics'
+    : platform === 'facebook'
+      ? 'analytics'
     : metric.scope === 'media' ? 'media' : 'account';
   return {
     label: metric.metricName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
     category,
-    aggregation: platform === 'youtube' && category === 'analytics' ? 'sum' : 'latest',
+    aggregation: platform !== 'instagram' && category === 'analytics' ? 'sum' : 'latest',
   };
 }
 

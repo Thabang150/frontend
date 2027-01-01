@@ -64,11 +64,12 @@ export type BusinessWorkspaceRecord = {
 
 export type SocialConnectionRecord = {
   _id: string;
-  platform: 'instagram' | 'youtube';
+  platform: 'instagram' | 'youtube' | 'facebook';
   platformAccountId: string;
   accountName?: string;
   username?: string;
   accountType?: string;
+  accountCategory?: string;
   profileImageUrl?: string;
   status: 'CONNECTED' | 'REAUTH_REQUIRED' | 'DISCONNECTED' | 'ERROR';
   grantedPermissions: string[];
@@ -895,6 +896,13 @@ export function initiateInstagramConnection(workspaceId: string) {
 export function initiateYouTubeConnection(workspaceId: string) {
   return apiRequest<{ authorizationUrl: string }>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/youtube/authorize`,
+    { method: 'POST' },
+  );
+}
+
+export function initiateFacebookConnection(workspaceId: string) {
+  return apiRequest<{ authorizationUrl: string }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/facebook/authorize`,
     { method: 'POST' },
   );
 }

@@ -28,10 +28,12 @@ function WebsiteEntryRedirect() {
     const currentParams = new URLSearchParams(window.location.search);
     const instagramResult = currentParams.get('instagram');
     const youtubeResult = currentParams.get('youtube');
-    if (instagramResult || youtubeResult) {
+    const facebookResult = currentParams.get('facebook');
+    if (instagramResult || youtubeResult || facebookResult) {
       const callbackParams = new URLSearchParams();
       if (instagramResult) callbackParams.set('instagram', instagramResult);
       if (youtubeResult) callbackParams.set('youtube', youtubeResult);
+      if (facebookResult) callbackParams.set('facebook', facebookResult);
       const workspaceId = currentParams.get('workspaceId');
       if (workspaceId) callbackParams.set('workspaceId', workspaceId);
       const reason = currentParams.get('reason');

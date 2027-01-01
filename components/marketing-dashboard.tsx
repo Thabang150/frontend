@@ -243,6 +243,82 @@ function YoutubeAnalytics({
   );
 }
 
+function FacebookInsights({
+  metrics,
+  from,
+  to,
+}: {
+  metrics: SocialMetricRecord[];
+  from: string;
+  to: string;
+}) {
+  const insights = metrics.filter((metric) =>
+    metric.scope === 'account' &&
+    metric.providerMetricIdentifier.startsWith('facebook_page_insights.'),
+  );
+  const inRange = filterMetricsByDate(insights, from, to);
+  const summaries = latestMetricsByKey(inRange, (metric) => metric.metricName)
+    .map((latest) => {
+      const series = getMetricPoints(inRange.filter((metric) => metric.metricName === latest.metricName), from, to);
+      const presentation = describeMetric('facebook', latest);
+      const value = presentation.aggregation === 'sum'
+        ? series.reduce((total, point) => total + point.value, 0)
+        : series[series.length - 1]?.value ?? latest.metricValue;
+      const note = presentation.aggregation === 'sum'
+        ? `Total of returned daily values · ${getMetricCoverage(series)}`
+        : `Latest reported day · ${series.length ? formatDate(series[series.length - 1].date) : 'not dated'}`;
+      return {
+        metric: { ...latest, metricValue: value },
+        label: presentation.label,
+        note,
+        series,
+        name: latest.metricName,
+      };
+    })
+    .sort((left, right) => {
+      const order = [
+        'page_media_view',
+        'page_total_media_view_unique',
+        'page_post_engagements',
+        'page_follows',
+        'page_total_actions',
+      ];
+      return order.indexOf(left.name) - order.indexOf(right.name);
+    });
+
+  if (!insights.length) {
+    return (
+      <p className="marketing-unavailable">
+        No Facebook Page Insights were returned. Meta requires at least 100 Page likes and the ANALYZE task with
+        read_insights and pages_read_engagement permissions. Insights may update about once every 24 hours.
+      </p>
+    );
+  }
+  if (!inRange.length) {
+    return <p className="marketing-unavailable">No Facebook Page Insights fall within the selected date range.</p>;
+  }
+
+  return (
+    <>
+      <div className="marketing-metrics-grid">
+        {summaries.map((summary) => (
+          <MetricCard key={summary.name} metric={summary.metric} label={summary.label} note={summary.note} />
+        ))}
+      </div>
+      <div className="marketing-trend-grid">
+        {summaries.map((summary) => (
+          <TrendChart
+            key={summary.name}
+            title={`Facebook · ${summary.label}`}
+            unit={summary.metric.metricUnit}
+            points={summary.series}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 function InstagramInsights({ metrics }: { metrics: SocialMetricRecord[] }) {
   const accountMetrics = metrics.filter((metric) => metric.scope === 'account');
   const mediaMetrics = metrics.filter((metric) => metric.scope === 'media');
@@ -470,7 +546,7 @@ export function MarketingDashboard() {
       ) : data.connections.length === 0 ? (
         <div className="marketing-empty-state">
           <h3>No social accounts connected</h3>
-          <p>Connect Instagram or YouTube to start viewing workspace marketing performance.</p>
+          <p>Connect Instagram, YouTube, or a Facebook Page to start viewing workspace marketing performance.</p>
           <Link className="primary-button" href="/settings/marketing-integrations">Connect a marketing account</Link>
         </div>
       ) : (
@@ -487,7 +563,9 @@ export function MarketingDashboard() {
             const metrics = data.metricsByConnection[connection._id] ?? [];
             const metricError = data.metricErrors[connection._id];
             const isBusy = busyConnectionId === `${workspaceId}:${connection._id}`;
-            const providerName = platform === 'youtube' ? 'YouTube' : 'Instagram';
+            const providerName = platform === 'youtube'
+              ? 'YouTube'
+              : platform === 'facebook' ? 'Facebook Page' : 'Instagram';
             const datedInstagramSnapshots = metrics.some((metric) => metric.scope === 'account' && Boolean(metric.periodStart));
             const currentPublicMetrics = latestMetricsByKey(
               metrics.filter((metric) =>
@@ -553,7 +631,9 @@ export function MarketingDashboard() {
                   </div>
                 ) : metrics.length === 0 ? (
                   <p className="marketing-unavailable">
-                    No metric snapshots are available for this account in the selected reporting period.
+                    {platform === 'facebook'
+                      ? 'No Facebook Page Insights snapshots are available. Meta requires at least 100 Page likes and valid Page permissions; missing metrics are not reported as zero.'
+                      : 'No metric snapshots are available for this account in the selected reporting period.'}
                   </p>
                 ) : platform === 'youtube' ? (
                   <>
@@ -581,6 +661,15 @@ export function MarketingDashboard() {
                       )}
                     </section>
                   </>
+                ) : platform === 'facebook' ? (
+                  <section className="marketing-data-section">
+                    <h4>Facebook Page Insights · authorised Page data</h4>
+                    <p className="marketing-data-note">
+                      Provider-returned daily values for {dateLabel}. Audience, engagement, media views and Page actions
+                      remain separate metrics; unique viewers are not added across dates.
+                    </p>
+                    <FacebookInsights metrics={metrics} from={dateRange.from} to={dateRange.to} />
+                  </section>
                 ) : (
                   <InstagramInsights metrics={metrics} />
                 )}

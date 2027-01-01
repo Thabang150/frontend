@@ -7,6 +7,7 @@ import { useDashboard } from './dashboard-context';
 import {
   disconnectSocialConnection,
   getWorkspaceSocialConnections,
+  initiateFacebookConnection,
   initiateInstagramConnection,
   initiateYouTubeConnection,
   syncSocialConnection,
@@ -23,6 +24,11 @@ const providers = [
     id: 'youtube',
     label: 'YouTube',
     description: 'Connect a Google account with an accessible YouTube channel to view public statistics and authorised channel Analytics.',
+  },
+  {
+    id: 'facebook',
+    label: 'Facebook Pages',
+    description: 'Connect Facebook Pages where your account has the ANALYZE task to view available Page Insights.',
   },
 ] as const;
 
@@ -71,7 +77,7 @@ export function MarketingIntegrationsPanel() {
       return;
     }
     if (!workspaceLoading && !workspaceError && workspaces.length > 0) {
-      setError('YouTube connected successfully, but its workspace is not available to this account.');
+      setError('The social account connected successfully, but its workspace is not available to this account.');
       setCallbackWorkspaceId(null);
     }
   }, [callbackWorkspaceId, setWorkspaceId, workspaceError, workspaceId, workspaceLoading, workspaces]);
@@ -114,13 +120,19 @@ export function MarketingIntegrationsPanel() {
     const params = new URLSearchParams(window.location.search);
     const instagram = params.get('instagram');
     const youtube = params.get('youtube');
+    const facebook = params.get('facebook');
     if (instagram === 'connected') setNotice('Instagram connected successfully.');
     if (youtube === 'connected') {
       setNotice('YouTube channel connected successfully.');
       const callbackWorkspace = params.get('workspaceId');
       if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
     }
-    if (instagram === 'error' || youtube === 'error') {
+    if (facebook === 'connected') {
+      setNotice('Facebook Pages connected successfully. Eligible Pages are listed below.');
+      const callbackWorkspace = params.get('workspaceId');
+      if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+    }
+    if (instagram === 'error' || youtube === 'error' || facebook === 'error') {
       const reason = params.get('reason');
       const messages: Record<string, string> = {
         YOUTUBE_CONFIGURATION_MISSING: 'YouTube is not configured on the backend. Contact your workspace administrator.',
@@ -133,12 +145,26 @@ export function MarketingIntegrationsPanel() {
         YOUTUBE_API_ERROR: 'YouTube could not complete the connection. Ask an administrator to check the YouTube callback stage in backend logs.',
         GOOGLE_ACCESS_DENIED: 'Google authorization was cancelled.',
         INVALID_OAUTH_STATE: 'The authorization request expired or was already used. Try connecting again.',
+        FACEBOOK_CONFIGURATION_MISSING: 'Facebook is not configured on the backend. Contact your administrator.',
+        FACEBOOK_AUTHORIZATION_FAILED: 'Facebook authorization was cancelled or could not be completed.',
+        FACEBOOK_REQUIRED_PERMISSIONS_MISSING: 'Grant pages_show_list, pages_read_engagement and read_insights to continue.',
+        FACEBOOK_NO_ANALYZABLE_PAGES: 'No Facebook Page with the required ANALYZE task is available to this account.',
+        FACEBOOK_CONNECTION_PERSIST_FAILED: 'Facebook Pages were found, but the connection could not be saved. Ask an administrator to check backend logs.',
+        FACEBOOK_PAGE_VALIDATION_FAILED: 'Facebook could not verify access to the available Pages. Confirm the Page task and try connecting again.',
+        FACEBOOK_REAUTH_REQUIRED: 'Facebook authorization expired or was revoked. Reconnect Facebook Pages.',
+        FACEBOOK_PERMISSION_DENIED: 'Facebook did not grant the permissions required to read Page Insights.',
+        FACEBOOK_NETWORK_ERROR: 'The backend could not reach Facebook. Try connecting again shortly.',
       };
       setError(messages[reason ?? ''] ?? 'The social account could not be connected.');
+      if (facebook === 'error') {
+        const callbackWorkspace = params.get('workspaceId');
+        if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+      }
     }
-    if (instagram || youtube) {
+    if (instagram || youtube || facebook) {
       params.delete('instagram');
       params.delete('youtube');
+      params.delete('facebook');
       params.delete('reason');
       params.delete('workspaceId');
       const query = params.toString();
@@ -163,7 +189,9 @@ export function MarketingIntegrationsPanel() {
     try {
       const result = provider.id === 'youtube'
         ? await initiateYouTubeConnection(workspaceId)
-        : await initiateInstagramConnection(workspaceId);
+        : provider.id === 'facebook'
+          ? await initiateFacebookConnection(workspaceId)
+          : await initiateInstagramConnection(workspaceId);
       if (workspaceIdRef.current === workspaceId) window.location.assign(result.authorizationUrl);
     } catch (cause) {
       if (workspaceIdRef.current === workspaceId) {
@@ -280,7 +308,7 @@ export function MarketingIntegrationsPanel() {
                     {isConnecting
                       ? 'Starting…'
                       : providerConnections.some((connection) => connection.status === 'CONNECTED')
-                        ? `Connect another ${provider.label} account`
+                        ? provider.id === 'facebook' ? 'Refresh Facebook Pages access' : `Connect another ${provider.label} account`
                         : `Connect ${provider.label}`}
                   </button>
                 )}
@@ -307,6 +335,7 @@ export function MarketingIntegrationsPanel() {
                       <div>
                         <strong>{connection.accountName || connection.username || `${provider.label} account`}</strong>
                         {connection.username && <span className="muted-copy">@{connection.username}</span>}
+                        {connection.accountCategory && <span className="muted-copy">{connection.accountCategory}</span>}
                         <span className={`marketing-status marketing-status-${connection.status.toLowerCase()}`}>
                           {connectionStatusLabel(connection.status)}
                         </span>
