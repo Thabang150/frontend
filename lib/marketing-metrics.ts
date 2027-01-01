@@ -1,6 +1,6 @@
 import type { SocialMetricRecord } from './api';
 
-export type MarketingPlatform = 'instagram' | 'youtube' | 'facebook';
+export type MarketingPlatform = 'instagram' | 'youtube' | 'facebook' | 'tiktok';
 export type MetricCategory = 'analytics' | 'public' | 'account' | 'media';
 export type MetricAggregation = 'sum' | 'latest';
 
@@ -48,13 +48,26 @@ const facebookMetrics: Record<string, MetricPresentation> = {
   page_total_actions: { label: 'Page action clicks', category: 'analytics', aggregation: 'sum' },
 };
 
+const tiktokMetrics: Record<string, MetricPresentation> = {
+  follower_count: { label: 'Followers', category: 'account', aggregation: 'latest' },
+  following_count: { label: 'Following', category: 'account', aggregation: 'latest' },
+  likes_count: { label: 'Total likes received', category: 'account', aggregation: 'latest' },
+  video_count: { label: 'Public video count', category: 'account', aggregation: 'latest' },
+  view_count: { label: 'Cumulative views', category: 'media', aggregation: 'latest' },
+  like_count: { label: 'Cumulative likes', category: 'media', aggregation: 'latest' },
+  comment_count: { label: 'Cumulative comments', category: 'media', aggregation: 'latest' },
+  share_count: { label: 'Cumulative shares', category: 'media', aggregation: 'latest' },
+};
+
 export function describeMetric(
   platform: MarketingPlatform,
   metric: Pick<SocialMetricRecord, 'metricName' | 'providerMetricIdentifier' | 'scope'>,
 ): MetricPresentation {
   const definitions = platform === 'youtube'
     ? youtubeMetrics
-    : platform === 'facebook' ? facebookMetrics : instagramMetrics;
+    : platform === 'facebook'
+      ? facebookMetrics
+      : platform === 'tiktok' ? tiktokMetrics : instagramMetrics;
   const known = definitions[metric.metricName];
   if (known) return known;
   const category = platform === 'youtube'

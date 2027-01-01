@@ -64,13 +64,17 @@ export type BusinessWorkspaceRecord = {
 
 export type SocialConnectionRecord = {
   _id: string;
-  platform: 'instagram' | 'youtube' | 'facebook';
+  platform: 'instagram' | 'youtube' | 'facebook' | 'tiktok';
   platformAccountId: string;
   accountName?: string;
   username?: string;
   accountType?: string;
   accountCategory?: string;
   profileImageUrl?: string;
+  platformAccountUnionId?: string;
+  profileDeepLink?: string;
+  bioDescription?: string;
+  isVerified?: boolean;
   status: 'CONNECTED' | 'REAUTH_REQUIRED' | 'DISCONNECTED' | 'ERROR';
   grantedPermissions: string[];
   lastConnectedAt?: string;
@@ -91,6 +95,19 @@ export type SocialMetricRecord = {
   granularity?: string;
   capturedAt: string;
   providerMetricIdentifier: string;
+};
+
+export type SocialMediaItemRecord = {
+  _id: string;
+  platformMediaId: string;
+  publishedAt?: string;
+  title?: string;
+  description?: string;
+  shareUrl?: string;
+  embedUrl?: string;
+  coverImageUrl?: string;
+  durationSeconds?: number;
+  lastObservedAt: string;
 };
 
 export type WorkspaceMemberRecord = {
@@ -907,6 +924,13 @@ export function initiateFacebookConnection(workspaceId: string) {
   );
 }
 
+export function initiateTikTokConnection(workspaceId: string) {
+  return apiRequest<{ authorizationUrl: string }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/tiktok/authorize`,
+    { method: 'POST' },
+  );
+}
+
 export function syncInstagramConnection(workspaceId: string, connectionId: string) {
   return syncSocialConnection(workspaceId, connectionId);
 }
@@ -925,6 +949,12 @@ export function getInstagramConnectionMetrics(workspaceId: string, connectionId:
 export function getSocialConnectionMetrics(workspaceId: string, connectionId: string) {
   return apiRequest<SocialMetricRecord[]>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/metrics`,
+  );
+}
+
+export function getSocialConnectionMediaItems(workspaceId: string, connectionId: string) {
+  return apiRequest<SocialMediaItemRecord[]>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/media`,
   );
 }
 

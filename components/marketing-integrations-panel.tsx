@@ -9,6 +9,7 @@ import {
   getWorkspaceSocialConnections,
   initiateFacebookConnection,
   initiateInstagramConnection,
+  initiateTikTokConnection,
   initiateYouTubeConnection,
   syncSocialConnection,
   type SocialConnectionRecord,
@@ -29,6 +30,11 @@ const providers = [
     id: 'facebook',
     label: 'Facebook Pages',
     description: 'Connect Facebook Pages where your account has the ANALYZE task to view available Page Insights.',
+  },
+  {
+    id: 'tiktok',
+    label: 'TikTok',
+    description: 'Connect a TikTok account to view authorized profile statistics and recent public video counters.',
   },
 ] as const;
 
@@ -121,6 +127,7 @@ export function MarketingIntegrationsPanel() {
     const instagram = params.get('instagram');
     const youtube = params.get('youtube');
     const facebook = params.get('facebook');
+    const tiktok = params.get('tiktok');
     if (instagram === 'connected') setNotice('Instagram connected successfully.');
     if (youtube === 'connected') {
       setNotice('YouTube channel connected successfully.');
@@ -132,7 +139,12 @@ export function MarketingIntegrationsPanel() {
       const callbackWorkspace = params.get('workspaceId');
       if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
     }
-    if (instagram === 'error' || youtube === 'error' || facebook === 'error') {
+    if (tiktok === 'connected') {
+      setNotice('TikTok account connected successfully. Its first sync is complete or available below.');
+      const callbackWorkspace = params.get('workspaceId');
+      if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+    }
+    if (instagram === 'error' || youtube === 'error' || facebook === 'error' || tiktok === 'error') {
       const reason = params.get('reason');
       const messages: Record<string, string> = {
         YOUTUBE_CONFIGURATION_MISSING: 'YouTube is not configured on the backend. Contact your workspace administrator.',
@@ -154,17 +166,31 @@ export function MarketingIntegrationsPanel() {
         FACEBOOK_REAUTH_REQUIRED: 'Facebook authorization expired or was revoked. Reconnect Facebook Pages.',
         FACEBOOK_PERMISSION_DENIED: 'Facebook did not grant the permissions required to read Page Insights.',
         FACEBOOK_NETWORK_ERROR: 'The backend could not reach Facebook. Try connecting again shortly.',
+        TIKTOK_CONFIGURATION_MISSING: 'TikTok is not configured on the backend. Contact your workspace administrator.',
+        TIKTOK_AUTHORIZATION_FAILED: 'TikTok authorization was cancelled or could not be completed.',
+        TIKTOK_REQUIRED_SCOPE_MISSING: 'TikTok basic profile access is required to identify the account.',
+        TIKTOK_ACCOUNT_IDENTITY_MISMATCH: 'TikTok could not verify the account returned during authorization.',
+        TIKTOK_TOKEN_REQUEST_FAILED: 'TikTok rejected the token exchange. Check the client key and callback configuration.',
+        TIKTOK_TOKEN_RESPONSE_INVALID: 'TikTok returned an incomplete token response. Ask an administrator to check backend logs.',
+        TIKTOK_REAUTH_REQUIRED: 'TikTok authorization expired or was revoked. Reconnect the account.',
+        TIKTOK_SCOPE_NOT_AUTHORIZED: 'TikTok did not grant a permission required for this data.',
+        TIKTOK_NETWORK_ERROR: 'The backend could not reach TikTok. Try connecting again shortly.',
       };
       setError(messages[reason ?? ''] ?? 'The social account could not be connected.');
       if (facebook === 'error') {
         const callbackWorkspace = params.get('workspaceId');
         if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
       }
+      if (tiktok === 'error') {
+        const callbackWorkspace = params.get('workspaceId');
+        if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+      }
     }
-    if (instagram || youtube || facebook) {
+    if (instagram || youtube || facebook || tiktok) {
       params.delete('instagram');
       params.delete('youtube');
       params.delete('facebook');
+      params.delete('tiktok');
       params.delete('reason');
       params.delete('workspaceId');
       const query = params.toString();
@@ -172,12 +198,14 @@ export function MarketingIntegrationsPanel() {
     }
   }, []);
 
-  async function reloadConnections(forWorkspace: string) {
+  async function reloadConnections(forWorkspace: string): Promise<SocialConnectionRecord[] | null> {
     const nextConnections = await getWorkspaceSocialConnections(forWorkspace);
     if (workspaceIdRef.current === forWorkspace) {
       setConnections(nextConnections);
       setLoadedWorkspaceId(forWorkspace);
+      return nextConnections;
     }
+    return null;
   }
 
   async function connect(provider: typeof providers[number]) {
@@ -191,7 +219,9 @@ export function MarketingIntegrationsPanel() {
         ? await initiateYouTubeConnection(workspaceId)
         : provider.id === 'facebook'
           ? await initiateFacebookConnection(workspaceId)
-          : await initiateInstagramConnection(workspaceId);
+          : provider.id === 'tiktok'
+            ? await initiateTikTokConnection(workspaceId)
+            : await initiateInstagramConnection(workspaceId);
       if (workspaceIdRef.current === workspaceId) window.location.assign(result.authorizationUrl);
     } catch (cause) {
       if (workspaceIdRef.current === workspaceId) {
@@ -210,8 +240,13 @@ export function MarketingIntegrationsPanel() {
     setNotice(null);
     try {
       await syncSocialConnection(workspaceId, connection._id);
-      await reloadConnections(workspaceId);
-      if (workspaceIdRef.current === workspaceId) setNotice(`${providerLabel} synchronisation completed.`);
+      const refreshedConnections = await reloadConnections(workspaceId);
+      if (workspaceIdRef.current === workspaceId) {
+        const updated = refreshedConnections?.find((item) => item._id === connection._id);
+        setNotice(updated?.lastSafeErrorCode
+          ? `${providerLabel} sync finished with unavailable data (${updated.lastSafeErrorCode}).`
+          : `${providerLabel} synchronisation completed.`);
+      }
     } catch (cause) {
       if (workspaceIdRef.current === workspaceId) {
         setError(cause instanceof Error ? cause.message : `${providerLabel} synchronisation failed.`);
@@ -285,9 +320,11 @@ export function MarketingIntegrationsPanel() {
       <div className="marketing-provider-list">
         {providers.map((provider) => {
           const providerConnections = connections.filter((connection) => connection.platform === provider.id);
-          const canAddConnection = !providerConnections.some((connection) =>
-            connection.status === 'REAUTH_REQUIRED' || connection.status === 'ERROR',
-          ) || providerConnections.some((connection) => connection.status === 'CONNECTED');
+          const canAddConnection = provider.id === 'tiktok' ||
+            !providerConnections.some((connection) =>
+              connection.status === 'REAUTH_REQUIRED' || connection.status === 'ERROR',
+            ) ||
+            providerConnections.some((connection) => connection.status === 'CONNECTED');
           const connectKey = `${workspaceId}:${provider.id}:connect`;
           const isConnecting = busyAction === connectKey;
 
@@ -335,6 +372,15 @@ export function MarketingIntegrationsPanel() {
                       <div>
                         <strong>{connection.accountName || connection.username || `${provider.label} account`}</strong>
                         {connection.username && <span className="muted-copy">@{connection.username}</span>}
+                        {connection.isVerified && <span className="muted-copy">Verified</span>}
+                        {provider.id === 'tiktok' && connection.bioDescription && (
+                          <span className="muted-copy">{connection.bioDescription}</span>
+                        )}
+                        {provider.id === 'tiktok' && connection.profileDeepLink && (
+                          <a className="muted-copy" href={connection.profileDeepLink} target="_blank" rel="noreferrer">
+                            View TikTok profile
+                          </a>
+                        )}
                         {connection.accountCategory && <span className="muted-copy">{connection.accountCategory}</span>}
                         <span className={`marketing-status marketing-status-${connection.status.toLowerCase()}`}>
                           {connectionStatusLabel(connection.status)}
@@ -342,9 +388,16 @@ export function MarketingIntegrationsPanel() {
                       </div>
                     </div>
                     <div className="marketing-connection-details">
+                      {provider.id === 'tiktok' && connection.grantedPermissions.length > 0 && (
+                        <span>Granted permissions: {connection.grantedPermissions.join(', ')}</span>
+                      )}
                       {connection.lastSyncedAt
                         ? <span>Last successful sync {new Date(connection.lastSyncedAt).toLocaleString()}</span>
-                        : <span>{connection.status === 'CONNECTED' ? 'Connected; initial sync has not completed.' : 'No successful sync recorded.'}</span>}
+                        : <span>{connection.status === 'CONNECTED'
+                          ? connection.lastSafeErrorCode
+                            ? 'Initial sync is incomplete; some data may be unavailable.'
+                            : 'Connected; initial sync has not completed.'
+                          : 'No successful sync recorded.'}</span>}
                       {connection.lastSafeErrorCode && (
                         <span className="marketing-safe-error">Status: {connection.lastSafeErrorCode}</span>
                       )}

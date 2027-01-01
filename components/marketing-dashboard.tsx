@@ -7,9 +7,11 @@ import { LoadingState } from './loading-state';
 import { useDashboard } from './dashboard-context';
 import {
   getSocialConnectionMetrics,
+  getSocialConnectionMediaItems,
   getWorkspaceSocialConnections,
   syncSocialConnection,
   type SocialConnectionRecord,
+  type SocialMediaItemRecord,
   type SocialMetricRecord,
 } from '../lib/api';
 import {
@@ -28,7 +30,9 @@ type WorkspaceMarketingData = {
   status: 'loading' | 'ready' | 'error';
   connections: SocialConnectionRecord[];
   metricsByConnection: Record<string, SocialMetricRecord[]>;
+  mediaByConnection: Record<string, SocialMediaItemRecord[]>;
   metricErrors: Record<string, string>;
+  mediaErrors: Record<string, string>;
   error: string | null;
 };
 
@@ -37,32 +41,48 @@ const emptyWorkspaceData = (workspaceId: string | null, status: WorkspaceMarketi
   status,
   connections: [],
   metricsByConnection: {},
+  mediaByConnection: {},
   metricErrors: {},
+  mediaErrors: {},
   error: null,
 });
 
 async function fetchWorkspaceMarketingData(workspaceId: string) {
   const connections = await getWorkspaceSocialConnections(workspaceId);
   const results = await Promise.all(connections.map(async (connection) => {
-    try {
-      return {
-        connectionId: connection._id,
-        metrics: await getSocialConnectionMetrics(workspaceId, connection._id),
-        error: null,
-      };
-    } catch (cause) {
-      return {
-        connectionId: connection._id,
-        metrics: [],
-        error: cause instanceof Error ? cause.message : 'Metrics could not be retrieved.',
-      };
-    }
+    const [metricResult, mediaResult] = await Promise.all([
+      getSocialConnectionMetrics(workspaceId, connection._id)
+        .then((metrics) => ({ metrics, error: null }))
+        .catch((cause) => ({
+          metrics: [] as SocialMetricRecord[],
+          error: cause instanceof Error ? cause.message : 'Metrics could not be retrieved.',
+        })),
+      connection.platform === 'tiktok'
+        ? getSocialConnectionMediaItems(workspaceId, connection._id)
+          .then((items) => ({ items, error: null }))
+          .catch((cause) => ({
+            items: [] as SocialMediaItemRecord[],
+            error: cause instanceof Error ? cause.message : 'TikTok videos could not be retrieved.',
+          }))
+        : Promise.resolve({ items: [] as SocialMediaItemRecord[], error: null }),
+    ]);
+    return {
+      connectionId: connection._id,
+      metrics: metricResult.metrics,
+      metricError: metricResult.error,
+      mediaItems: mediaResult.items,
+      mediaError: mediaResult.error,
+    };
   }));
   return {
     connections,
     metricsByConnection: Object.fromEntries(results.map((result) => [result.connectionId, result.metrics])),
+    mediaByConnection: Object.fromEntries(results.map((result) => [result.connectionId, result.mediaItems])),
     metricErrors: Object.fromEntries(
-      results.filter((result) => result.error).map((result) => [result.connectionId, result.error!]),
+      results.filter((result) => result.metricError).map((result) => [result.connectionId, result.metricError!]),
+    ),
+    mediaErrors: Object.fromEntries(
+      results.filter((result) => result.mediaError).map((result) => [result.connectionId, result.mediaError!]),
     ),
   };
 }
@@ -180,6 +200,85 @@ function TrendChart({ title, unit, points }: { title: string; unit?: string; poi
         </svg>
       </div>
       <p className="marketing-chart-note">Only provider-returned dates are plotted. Missing days are not filled with zeroes.</p>
+    </figure>
+  );
+}
+
+function ObservationTrendChart({
+  title,
+  unit,
+  points,
+}: {
+  title: string;
+  unit?: string;
+  points: Array<{ capturedAt: string; value: number }>;
+}) {
+  const sortedPoints = points
+    .filter((point) => Number.isFinite(Date.parse(point.capturedAt)) && Number.isFinite(point.value))
+    .sort((left, right) => Date.parse(left.capturedAt) - Date.parse(right.capturedAt));
+  if (sortedPoints.length < 2) {
+    return <p className="marketing-unavailable">{title} trend needs another successful observation.</p>;
+  }
+
+  const width = 760;
+  const height = 220;
+  const left = 42;
+  const right = 16;
+  const top = 16;
+  const bottom = 34;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const timestamps = sortedPoints.map((point) => Date.parse(point.capturedAt));
+  const start = timestamps[0];
+  const end = timestamps[timestamps.length - 1];
+  const maxValue = Math.max(0, ...sortedPoints.map((point) => point.value));
+  const x = (timestamp: number) =>
+    left + (end === start ? plotWidth / 2 : ((timestamp - start) / (end - start)) * plotWidth);
+  const y = (value: number) => top + plotHeight - (maxValue === 0 ? 0 : (value / maxValue) * plotHeight);
+
+  return (
+    <figure className="marketing-chart">
+      <figcaption>
+        <strong>{title}</strong>
+        <span>{sortedPoints.length} recorded observations{unit ? ` · ${unit}` : ''}</span>
+      </figcaption>
+      <div className="marketing-chart-scroll">
+        <svg
+          className="marketing-chart-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label={`${title} over ${sortedPoints.length} recorded observations`}
+        >
+          {[0, 0.5, 1].map((ratio) => {
+            const gridY = top + plotHeight * ratio;
+            return <line key={ratio} x1={left} y1={gridY} x2={width - right} y2={gridY} className="marketing-chart-gridline" />;
+          })}
+          <polyline
+            points={sortedPoints
+              .map((point) => `${x(Date.parse(point.capturedAt))},${y(point.value)}`)
+              .join(' ')}
+            className="marketing-chart-line"
+          />
+          {sortedPoints.map((point, index) => (
+            <circle
+              key={`${point.capturedAt}-${index}`}
+              cx={x(Date.parse(point.capturedAt))}
+              cy={y(point.value)}
+              r="3.5"
+              className="marketing-chart-point"
+            >
+              <title>{`${new Date(point.capturedAt).toLocaleString()}: ${formatMarketingValue(point.value, unit)}`}</title>
+            </circle>
+          ))}
+          <text x={left} y={height - 8} className="marketing-chart-axis-label">
+            {new Date(sortedPoints[0].capturedAt).toLocaleDateString()}
+          </text>
+          <text x={width - right} y={height - 8} textAnchor="end" className="marketing-chart-axis-label">
+            {new Date(sortedPoints[sortedPoints.length - 1].capturedAt).toLocaleDateString()}
+          </text>
+        </svg>
+      </div>
+      <p className="marketing-chart-note">Recorded counters only; lines connect observations, not daily values.</p>
     </figure>
   );
 }
@@ -319,6 +418,151 @@ function FacebookInsights({
   );
 }
 
+function observationChange(
+  history: SocialMetricRecord[],
+  latest: SocialMetricRecord,
+): string {
+  const observations = history
+    .filter((metric) =>
+      metric.scope === latest.scope &&
+      metric.scopeId === latest.scopeId &&
+      metric.metricName === latest.metricName &&
+      metric.providerMetricIdentifier === latest.providerMetricIdentifier,
+    )
+    .sort((left, right) => Date.parse(right.capturedAt) - Date.parse(left.capturedAt));
+  const previous = observations.find((metric) => Date.parse(metric.capturedAt) < Date.parse(latest.capturedAt));
+  if (!previous) {
+    return `Observed ${new Date(latest.capturedAt).toLocaleString()} · change unavailable until another observation`;
+  }
+  const delta = latest.metricValue - previous.metricValue;
+  const sign = delta > 0 ? '+' : '';
+  return `Calculated change since ${new Date(previous.capturedAt).toLocaleDateString()}: ${sign}${formatMarketingValue(delta, latest.metricUnit)} · not daily analytics`;
+}
+
+function TikTokInsights({
+  metrics,
+  mediaItems,
+  grantedPermissions,
+  metricError,
+  mediaError,
+}: {
+  metrics: SocialMetricRecord[];
+  mediaItems: SocialMediaItemRecord[];
+  grantedPermissions: string[];
+  metricError?: string;
+  mediaError?: string;
+}) {
+  const profileMetrics = metrics.filter((metric) =>
+    metric.scope === 'account' &&
+    metric.providerMetricIdentifier.startsWith('tiktok_profile.'),
+  );
+  const latestProfileMetrics = latestMetricsByKey(profileMetrics, (metric) => metric.metricName);
+  const videoMetrics = metrics.filter((metric) =>
+    metric.scope === 'media' &&
+    metric.providerMetricIdentifier.startsWith('tiktok_video.'),
+  );
+
+  return (
+    <>
+      <section className="marketing-data-section">
+        <h4>TikTok profile statistics · authorized account data</h4>
+        <p className="marketing-data-note">
+          These are cumulative profile counters captured at sync time, not daily analytics.
+          Changes compare consecutive stored observations only; the dashboard date range does not filter these counters.
+        </p>
+        {metricError && <p className="inventory-error" role="alert">Profile metrics could not be retrieved: {metricError}</p>}
+        {!grantedPermissions.includes('user.info.stats') ? (
+          <p className="marketing-unavailable">The user.info.stats permission was not granted; profile counts are unavailable.</p>
+        ) : latestProfileMetrics.length ? (
+          <div className="marketing-metrics-grid">
+            {latestProfileMetrics.map((metric) => (
+              <MetricCard
+                key={metric._id}
+                metric={metric}
+                label={describeMetric('tiktok', metric).label}
+                note={observationChange(profileMetrics, metric)}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="marketing-unavailable">TikTok has not returned profile statistics for this account.</p>
+        )}
+        {latestProfileMetrics.length > 0 && (
+          <div className="marketing-trend-grid">
+            {latestProfileMetrics.map((metric) => (
+              <ObservationTrendChart
+                key={`trend-${metric.metricName}`}
+                title={`${describeMetric('tiktok', metric).label} trend`}
+                unit={metric.metricUnit}
+                points={profileMetrics
+                  .filter((item) => item.metricName === metric.metricName)
+                  .map((item) => ({ capturedAt: item.capturedAt, value: item.metricValue }))}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="marketing-data-section">
+        <h4>Recent public videos · cumulative engagement counters</h4>
+        <p className="marketing-data-note">
+          Each video's lifetime counters stay separate. Calculated changes are between stored observations,
+          not official daily views, likes, comments, or shares, and are not filtered by the dashboard date range.
+        </p>
+        {mediaError && <p className="inventory-error" role="alert">Video data could not be retrieved: {mediaError}</p>}
+        {!grantedPermissions.includes('video.list') ? (
+          <p className="marketing-unavailable">The video.list permission was not granted; video counters are unavailable.</p>
+        ) : mediaItems.length === 0 && !mediaError ? (
+          <p className="marketing-unavailable">No recent public videos have been returned for this account.</p>
+        ) : mediaItems.length > 0 ? (
+          <div className="marketing-media-list">
+            {mediaItems.slice(0, 20).map((item) => {
+              const itemMetrics = videoMetrics.filter((metric) => metric.scopeId === item.platformMediaId);
+              const latestItemMetrics = latestMetricsByKey(itemMetrics, (metric) => metric.metricName);
+              return (
+                <article className="marketing-media-row" key={item._id}>
+                  <div className="marketing-connection-identity">
+                    {item.coverImageUrl && <img src={item.coverImageUrl} alt="" className="marketing-profile-image" />}
+                    <div>
+                      <strong>{item.title || item.description || `Video · ${item.platformMediaId.slice(-8)}`}</strong>
+                      {item.publishedAt && <span className="muted-copy">Published {new Date(item.publishedAt).toLocaleDateString()}</span>}
+                      <span className="muted-copy">Observed {new Date(item.lastObservedAt).toLocaleString()}</span>
+                      {item.durationSeconds !== undefined && (
+                        <span className="muted-copy">Duration {formatMarketingValue(item.durationSeconds, 'seconds')}</span>
+                      )}
+                    </div>
+                  </div>
+                  {(item.shareUrl || item.embedUrl) && (
+                    <div className="marketing-media-metrics">
+                      {item.shareUrl && <a href={item.shareUrl} target="_blank" rel="noreferrer">Open TikTok video</a>}
+                      {item.embedUrl && <a href={item.embedUrl} target="_blank" rel="noreferrer">Open embed link</a>}
+                    </div>
+                  )}
+                  {latestItemMetrics.length ? (
+                    <div className="marketing-media-metrics">
+                      {latestItemMetrics.map((metric) => (
+                        <span key={metric._id}>
+                          {describeMetric('tiktok', metric).label}: {formatMarketingValue(metric.metricValue, metric.metricUnit)}
+                          <small>{observationChange(itemMetrics, metric)}</small>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="marketing-unavailable">No video counters have been returned for this video.</p>
+                  )}
+                </article>
+              );
+            })}
+            {mediaItems.length > 20 && (
+              <p className="marketing-data-note">Showing the 20 most recent videos returned by TikTok.</p>
+            )}
+          </div>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
 function InstagramInsights({ metrics }: { metrics: SocialMetricRecord[] }) {
   const accountMetrics = metrics.filter((metric) => metric.scope === 'account');
   const mediaMetrics = metrics.filter((metric) => metric.scope === 'media');
@@ -421,24 +665,30 @@ export function MarketingDashboard() {
   const [notice, setNotice] = useState<string | null>(null);
   const canManage = selectedWorkspace?.role === 'OWNER' || selectedWorkspace?.role === 'ADMIN';
 
-  const loadData = useCallback(async (forWorkspace: string) => {
+  const loadData = useCallback(async (forWorkspace: string): Promise<WorkspaceMarketingData | null> => {
     try {
       const result = await fetchWorkspaceMarketingData(forWorkspace);
       if (workspaceIdRef.current === forWorkspace) {
-        setData({
+        const nextData = {
           workspaceId: forWorkspace,
           status: 'ready',
           ...result,
           error: null,
-        });
+        } satisfies WorkspaceMarketingData;
+        setData(nextData);
+        return nextData;
       }
+      return null;
     } catch (cause) {
       if (workspaceIdRef.current === forWorkspace) {
-        setData({
+        const nextData = {
           ...emptyWorkspaceData(forWorkspace, 'error'),
           error: cause instanceof Error ? cause.message : 'Marketing data could not be loaded.',
-        });
+        };
+        setData(nextData);
+        return nextData;
       }
+      return null;
     }
   }, []);
 
@@ -478,9 +728,17 @@ export function MarketingDashboard() {
     setNotice(null);
     try {
       await syncSocialConnection(workspaceId, connection._id);
-      await loadData(workspaceId);
+      const refreshedData = await loadData(workspaceId);
       if (workspaceIdRef.current === workspaceId) {
-        setNotice(`${connection.accountName || connection.platform} sync completed.`);
+        if (refreshedData?.status === 'error') {
+          setActionError(refreshedData.error ?? 'Marketing data could not be reloaded.');
+        } else {
+          const updated = refreshedData?.connections.find((item) => item._id === connection._id);
+          const providerName = connection.accountName || connection.platform;
+          setNotice(updated?.lastSafeErrorCode
+            ? `${providerName} sync finished with unavailable data (${updated.lastSafeErrorCode}).`
+            : `${providerName} sync completed.`);
+        }
       }
     } catch (cause) {
       if (workspaceIdRef.current === workspaceId) {
@@ -562,10 +820,14 @@ export function MarketingDashboard() {
             const platform = connection.platform as MarketingPlatform;
             const metrics = data.metricsByConnection[connection._id] ?? [];
             const metricError = data.metricErrors[connection._id];
+            const mediaItems = data.mediaByConnection[connection._id] ?? [];
+            const mediaError = data.mediaErrors[connection._id];
             const isBusy = busyConnectionId === `${workspaceId}:${connection._id}`;
             const providerName = platform === 'youtube'
               ? 'YouTube'
-              : platform === 'facebook' ? 'Facebook Page' : 'Instagram';
+              : platform === 'facebook'
+                ? 'Facebook Page'
+                : platform === 'tiktok' ? 'TikTok' : 'Instagram';
             const datedInstagramSnapshots = metrics.some((metric) => metric.scope === 'account' && Boolean(metric.periodStart));
             const currentPublicMetrics = latestMetricsByKey(
               metrics.filter((metric) =>
@@ -596,7 +858,9 @@ export function MarketingDashboard() {
                       {connection.lastSyncedAt
                         ? `Last successful sync ${new Date(connection.lastSyncedAt).toLocaleString()}`
                         : connection.status === 'CONNECTED'
-                          ? 'Connected; no successful sync recorded.'
+                            ? connection.lastSafeErrorCode
+                              ? 'No fully successful sync recorded; some data may be unavailable.'
+                              : 'Connected; no successful sync recorded.'
                           : 'No successful sync recorded.'}
                     </span>
                     {canManage && connection.status === 'CONNECTED' && (
@@ -618,17 +882,30 @@ export function MarketingDashboard() {
                 {connection.lastSafeErrorCode && (
                   <p className="marketing-safe-error" role="status">Connection status: {connection.lastSafeErrorCode}</p>
                 )}
-                {metricError ? (
-                  <p className="inventory-error" role="alert">Metrics could not be retrieved: {metricError}</p>
-                ) : connection.status === 'CONNECTED' && !connection.lastSyncedAt ? (
+                {connection.status === 'CONNECTED' && !connection.lastSyncedAt && (
                   <div className="marketing-unavailable">
-                    <p>This account is connected but has not completed its initial sync.</p>
+                    <p>
+                      {connection.lastSafeErrorCode
+                        ? 'No fully successful sync is recorded; some data may be available or unavailable.'
+                        : 'This account is connected but has not completed its initial sync.'}
+                    </p>
                     {canManage && (
                       <button type="button" className="secondary-button compact" disabled={Boolean(busyConnectionId)} onClick={() => void sync(connection)}>
                         {isBusy ? 'Syncing…' : 'Sync now'}
                       </button>
                     )}
                   </div>
+                )}
+                {platform === 'tiktok' ? (
+                  <TikTokInsights
+                    metrics={metrics}
+                    mediaItems={mediaItems}
+                    grantedPermissions={connection.grantedPermissions}
+                    metricError={metricError}
+                    mediaError={mediaError}
+                  />
+                ) : metricError ? (
+                  <p className="inventory-error" role="alert">Metrics could not be retrieved: {metricError}</p>
                 ) : metrics.length === 0 ? (
                   <p className="marketing-unavailable">
                     {platform === 'facebook'

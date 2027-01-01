@@ -29,11 +29,13 @@ function WebsiteEntryRedirect() {
     const instagramResult = currentParams.get('instagram');
     const youtubeResult = currentParams.get('youtube');
     const facebookResult = currentParams.get('facebook');
-    if (instagramResult || youtubeResult || facebookResult) {
+    const tiktokResult = currentParams.get('tiktok');
+    if (instagramResult || youtubeResult || facebookResult || tiktokResult) {
       const callbackParams = new URLSearchParams();
       if (instagramResult) callbackParams.set('instagram', instagramResult);
       if (youtubeResult) callbackParams.set('youtube', youtubeResult);
       if (facebookResult) callbackParams.set('facebook', facebookResult);
+      if (tiktokResult) callbackParams.set('tiktok', tiktokResult);
       const workspaceId = currentParams.get('workspaceId');
       if (workspaceId) callbackParams.set('workspaceId', workspaceId);
       const reason = currentParams.get('reason');
