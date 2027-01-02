@@ -9,9 +9,12 @@ import {
   getWorkspaceSocialConnections,
   initiateFacebookConnection,
   initiateInstagramConnection,
+  initiateLinkedInConnection,
   initiateTikTokConnection,
   initiateYouTubeConnection,
   syncSocialConnection,
+  getLinkedInConnectionOrganizations,
+  type LinkedInOrganizationRecord,
   type SocialConnectionRecord,
 } from '../lib/api';
 
@@ -35,6 +38,11 @@ const providers = [
     id: 'tiktok',
     label: 'TikTok',
     description: 'Connect a TikTok account to view authorized profile statistics and recent public video counters.',
+  },
+  {
+    id: 'linkedin',
+    label: 'LinkedIn',
+    description: 'Connect your member profile. By clicking Connect LinkedIn, you consent to TMTR20 storing your LinkedIn name and profile photo when returned. Organization pages and analytics appear only when LinkedIn has approved the required Community Management permissions.',
   },
 ] as const;
 
@@ -65,6 +73,8 @@ export function MarketingIntegrationsPanel() {
   workspaceIdRef.current = workspaceId;
   const [loadedWorkspaceId, setLoadedWorkspaceId] = useState<string | null>(null);
   const [connections, setConnections] = useState<SocialConnectionRecord[]>([]);
+  const [linkedinOrganizations, setLinkedinOrganizations] = useState<Record<string, LinkedInOrganizationRecord[]>>({});
+  const [linkedinOrganizationErrors, setLinkedinOrganizationErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +101,8 @@ export function MarketingIntegrationsPanel() {
   useEffect(() => {
     let active = true;
     setConnections([]);
+    setLinkedinOrganizations({});
+    setLinkedinOrganizationErrors({});
     setLoadedWorkspaceId(null);
     setError(null);
     setBusyAction(null);
@@ -103,10 +115,34 @@ export function MarketingIntegrationsPanel() {
 
     setLoading(true);
     getWorkspaceSocialConnections(workspaceId)
-      .then((nextConnections) => {
+      .then(async (nextConnections) => {
         if (!active) return;
         setConnections(nextConnections);
         setLoadedWorkspaceId(workspaceId);
+        const organizationResults = await Promise.all(nextConnections
+          .filter((connection) => connection.platform === 'linkedin')
+          .map(async (connection) => {
+            try {
+              return {
+                connectionId: connection._id,
+                organizations: await getLinkedInConnectionOrganizations(workspaceId, connection._id),
+                error: null,
+              };
+            } catch (cause) {
+              return {
+                connectionId: connection._id,
+                organizations: [] as LinkedInOrganizationRecord[],
+                error: cause instanceof Error ? cause.message : 'LinkedIn organization pages could not be retrieved.',
+              };
+            }
+          }));
+        if (!active) return;
+        setLinkedinOrganizations(Object.fromEntries(
+          organizationResults.map((result) => [result.connectionId, result.organizations]),
+        ));
+        setLinkedinOrganizationErrors(Object.fromEntries(
+          organizationResults.filter((result) => result.error).map((result) => [result.connectionId, result.error!]),
+        ));
       })
       .catch((cause) => {
         if (active) {
@@ -128,6 +164,7 @@ export function MarketingIntegrationsPanel() {
     const youtube = params.get('youtube');
     const facebook = params.get('facebook');
     const tiktok = params.get('tiktok');
+    const linkedin = params.get('linkedin');
     if (instagram === 'connected') setNotice('Instagram connected successfully.');
     if (youtube === 'connected') {
       setNotice('YouTube channel connected successfully.');
@@ -144,7 +181,15 @@ export function MarketingIntegrationsPanel() {
       const callbackWorkspace = params.get('workspaceId');
       if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
     }
-    if (instagram === 'error' || youtube === 'error' || facebook === 'error' || tiktok === 'error') {
+    if (linkedin === 'connected') {
+      setNotice('LinkedIn member connected. Run Sync now to retrieve the data available to this app.');
+      const callbackWorkspace = params.get('workspaceId');
+      if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+    }
+    if (
+      instagram === 'error' || youtube === 'error' || facebook === 'error' ||
+      tiktok === 'error' || linkedin === 'error'
+    ) {
       const reason = params.get('reason');
       const messages: Record<string, string> = {
         YOUTUBE_CONFIGURATION_MISSING: 'YouTube is not configured on the backend. Contact your workspace administrator.',
@@ -175,6 +220,17 @@ export function MarketingIntegrationsPanel() {
         TIKTOK_REAUTH_REQUIRED: 'TikTok authorization expired or was revoked. Reconnect the account.',
         TIKTOK_SCOPE_NOT_AUTHORIZED: 'TikTok did not grant a permission required for this data.',
         TIKTOK_NETWORK_ERROR: 'The backend could not reach TikTok. Try connecting again shortly.',
+        LINKEDIN_CONFIGURATION_MISSING: 'LinkedIn is not configured on the backend. Contact your workspace administrator.',
+        LINKEDIN_AUTHORIZATION_FAILED: 'LinkedIn authorization was cancelled or could not be completed.',
+        LINKEDIN_PROFILE_REQUEST_FAILED: 'LinkedIn did not return the member profile required to identify this account.',
+        LINKEDIN_PROFILE_RESPONSE_INVALID: 'LinkedIn returned an incomplete member profile.',
+        LINKEDIN_ACCOUNT_IDENTITY_MISMATCH: 'LinkedIn returned a different member identity. Reconnect the intended account.',
+        LINKEDIN_PERMISSION_DENIED: 'LinkedIn did not grant this app access to the requested capability. Confirm Community Management API approval and reconnect.',
+        LINKEDIN_REAUTH_REQUIRED: 'LinkedIn authorization expired or was revoked. Reconnect the account.',
+        LINKEDIN_API_VERSION_MISSING: 'LinkedIn Marketing API version is not configured on the backend.',
+        LINKEDIN_RATE_LIMITED: 'LinkedIn rate limits prevented this request. Try syncing again later.',
+        LINKEDIN_NETWORK_ERROR: 'The backend could not reach LinkedIn. Try connecting again shortly.',
+        LINKEDIN_TOKEN_REQUEST_FAILED: 'LinkedIn rejected the token exchange. Check the OAuth client and callback configuration.',
       };
       setError(messages[reason ?? ''] ?? 'The social account could not be connected.');
       if (facebook === 'error') {
@@ -185,12 +241,17 @@ export function MarketingIntegrationsPanel() {
         const callbackWorkspace = params.get('workspaceId');
         if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
       }
+      if (linkedin === 'error') {
+        const callbackWorkspace = params.get('workspaceId');
+        if (callbackWorkspace) setCallbackWorkspaceId(callbackWorkspace);
+      }
     }
-    if (instagram || youtube || facebook || tiktok) {
+    if (instagram || youtube || facebook || tiktok || linkedin) {
       params.delete('instagram');
       params.delete('youtube');
       params.delete('facebook');
       params.delete('tiktok');
+      params.delete('linkedin');
       params.delete('reason');
       params.delete('workspaceId');
       const query = params.toString();
@@ -203,6 +264,31 @@ export function MarketingIntegrationsPanel() {
     if (workspaceIdRef.current === forWorkspace) {
       setConnections(nextConnections);
       setLoadedWorkspaceId(forWorkspace);
+      const organizationResults = await Promise.all(nextConnections
+        .filter((connection) => connection.platform === 'linkedin')
+        .map(async (connection) => {
+          try {
+            return {
+              connectionId: connection._id,
+              organizations: await getLinkedInConnectionOrganizations(forWorkspace, connection._id),
+              error: null,
+            };
+          } catch (cause) {
+            return {
+              connectionId: connection._id,
+              organizations: [] as LinkedInOrganizationRecord[],
+              error: cause instanceof Error ? cause.message : 'LinkedIn organization pages could not be retrieved.',
+            };
+          }
+        }));
+      if (workspaceIdRef.current === forWorkspace) {
+        setLinkedinOrganizations(Object.fromEntries(
+          organizationResults.map((result) => [result.connectionId, result.organizations]),
+        ));
+        setLinkedinOrganizationErrors(Object.fromEntries(
+          organizationResults.filter((result) => result.error).map((result) => [result.connectionId, result.error!]),
+        ));
+      }
       return nextConnections;
     }
     return null;
@@ -221,6 +307,8 @@ export function MarketingIntegrationsPanel() {
           ? await initiateFacebookConnection(workspaceId)
           : provider.id === 'tiktok'
             ? await initiateTikTokConnection(workspaceId)
+            : provider.id === 'linkedin'
+              ? await initiateLinkedInConnection(workspaceId)
             : await initiateInstagramConnection(workspaceId);
       if (workspaceIdRef.current === workspaceId) window.location.assign(result.authorizationUrl);
     } catch (cause) {
@@ -266,7 +354,9 @@ export function MarketingIntegrationsPanel() {
       await disconnectSocialConnection(workspaceId, connection._id);
       await reloadConnections(workspaceId);
       if (workspaceIdRef.current === workspaceId) {
-        setNotice(`${providerLabel} disconnected. Historical metrics remain available on the Marketing dashboard.`);
+        setNotice(providerLabel === 'LinkedIn'
+          ? 'LinkedIn disconnected. Its stored profile details, organization records and metric snapshots have been deleted.'
+          : `${providerLabel} disconnected. Historical metrics remain available on the Marketing dashboard.`);
       }
     } catch (cause) {
       if (workspaceIdRef.current === workspaceId) {
@@ -381,6 +471,9 @@ export function MarketingIntegrationsPanel() {
                             View TikTok profile
                           </a>
                         )}
+                        {provider.id === 'linkedin' && (
+                          <span className="muted-copy">Authorised LinkedIn member profile</span>
+                        )}
                         {connection.accountCategory && <span className="muted-copy">{connection.accountCategory}</span>}
                         <span className={`marketing-status marketing-status-${connection.status.toLowerCase()}`}>
                           {connectionStatusLabel(connection.status)}
@@ -388,8 +481,57 @@ export function MarketingIntegrationsPanel() {
                       </div>
                     </div>
                     <div className="marketing-connection-details">
-                      {provider.id === 'tiktok' && connection.grantedPermissions.length > 0 && (
+                      {(provider.id === 'tiktok' || provider.id === 'linkedin') && connection.grantedPermissions.length > 0 && (
                         <span>Granted permissions: {connection.grantedPermissions.join(', ')}</span>
+                      )}
+                      {provider.id === 'linkedin' && (
+                        <>
+                          {connection.grantedPermissions.includes('rw_organization_admin') ? (
+                            <>
+                              <span>Organization reporting permission is available for admin-managed pages.</span>
+                              <span className="marketing-data-note">
+                                Each sync refreshes up to five company pages to respect LinkedIn API limits; later pages rotate into subsequent syncs.
+                              </span>
+                            </>
+                          ) : (
+                            <span>Organization discovery and page analytics require approved Community Management API access and the rw_organization_admin permission.</span>
+                          )}
+                          {connection.lastSafeErrorCode === 'LINKEDIN_ORGANIZATION_DISCOVERY_LIMIT' && (
+                            <span className="marketing-safe-error">
+                              LinkedIn returned more than 1,000 organization access records; discovery stopped at the API request safety limit.
+                            </span>
+                          )}
+                          {(linkedinOrganizations[connection._id] ?? []).some((organization) =>
+                            organization.name.startsWith('LinkedIn organization '),
+                          ) && (
+                            <span className="marketing-data-note">
+                              Some company names were unavailable. To respect LinkedIn Development-tier request limits, names are looked up for at most 25 pages per callback; pages without a returned name are listed by ID.
+                            </span>
+                          )}
+                          {connection.status === 'CONNECTED' && (
+                            <span>
+                              Disconnecting LinkedIn deletes its locally stored profile details, organization records and metric snapshots.
+                              {' '}<Link href="/privacy-policy">Privacy details</Link>
+                            </span>
+                          )}
+                          {connection.grantedPermissions.includes('r_member_profileAnalytics') || connection.grantedPermissions.includes('r_member_postAnalytics')
+                            ? <span>Member analytics capabilities are available for the permissions LinkedIn granted.</span>
+                            : <span>Member follower and post analytics require Community Management approval and the corresponding member analytics permissions.</span>}
+                          {linkedinOrganizationErrors[connection._id] && (
+                            <span className="marketing-safe-error">Organization pages could not be loaded: {linkedinOrganizationErrors[connection._id]}</span>
+                          )}
+                          {(linkedinOrganizations[connection._id] ?? []).map((organization) => (
+                            <span key={organization._id}>
+                              {organization.name}
+                              {organization.vanityName ? ` · linkedin.com/company/${organization.vanityName}` : ''}
+                              {organization.isAccessible ? ' · access granted' : ' · access no longer available'}
+                              {organization.lastSyncedAt ? ` · last sync ${new Date(organization.lastSyncedAt).toLocaleString()}` : ''}
+                            </span>
+                          ))}
+                          {linkedinOrganizations[connection._id]?.length === 0 &&
+                            connection.grantedPermissions.includes('rw_organization_admin') &&
+                            <span>No administered company pages were returned by LinkedIn.</span>}
+                        </>
                       )}
                       {connection.lastSyncedAt
                         ? <span>Last successful sync {new Date(connection.lastSyncedAt).toLocaleString()}</span>

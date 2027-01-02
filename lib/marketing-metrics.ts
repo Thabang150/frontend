@@ -1,6 +1,6 @@
 import type { SocialMetricRecord } from './api';
 
-export type MarketingPlatform = 'instagram' | 'youtube' | 'facebook' | 'tiktok';
+export type MarketingPlatform = 'instagram' | 'youtube' | 'facebook' | 'tiktok' | 'linkedin';
 export type MetricCategory = 'analytics' | 'public' | 'account' | 'media';
 export type MetricAggregation = 'sum' | 'latest';
 
@@ -59,6 +59,21 @@ const tiktokMetrics: Record<string, MetricPresentation> = {
   share_count: { label: 'Cumulative shares', category: 'media', aggregation: 'latest' },
 };
 
+const linkedinMetrics: Record<string, MetricPresentation> = {
+  followers: { label: 'Followers', category: 'account', aggregation: 'latest' },
+  organic_follower_gain: { label: 'Organic follower gains', category: 'account', aggregation: 'sum' },
+  paid_follower_gain: { label: 'Paid follower gains', category: 'account', aggregation: 'sum' },
+  page_views: { label: 'Page views', category: 'account', aggregation: 'sum' },
+  impressions: { label: 'Impressions', category: 'analytics', aggregation: 'sum' },
+  unique_impressions: { label: 'Unique impressions', category: 'analytics', aggregation: 'sum' },
+  clicks: { label: 'Clicks', category: 'analytics', aggregation: 'sum' },
+  engagement: { label: 'Engagement rate', category: 'analytics', aggregation: 'latest' },
+  reactions: { label: 'Reactions', category: 'analytics', aggregation: 'sum' },
+  comments: { label: 'Comments', category: 'analytics', aggregation: 'sum' },
+  shares: { label: 'Reshares', category: 'analytics', aggregation: 'sum' },
+  reshares: { label: 'Reshares', category: 'analytics', aggregation: 'sum' },
+};
+
 export function describeMetric(
   platform: MarketingPlatform,
   metric: Pick<SocialMetricRecord, 'metricName' | 'providerMetricIdentifier' | 'scope'>,
@@ -67,7 +82,9 @@ export function describeMetric(
     ? youtubeMetrics
     : platform === 'facebook'
       ? facebookMetrics
-      : platform === 'tiktok' ? tiktokMetrics : instagramMetrics;
+      : platform === 'tiktok'
+        ? tiktokMetrics
+        : platform === 'linkedin' ? linkedinMetrics : instagramMetrics;
   const known = definitions[metric.metricName];
   if (known) return known;
   const category = platform === 'youtube'
@@ -76,6 +93,8 @@ export function describeMetric(
       : 'analytics'
     : platform === 'facebook'
       ? 'analytics'
+      : platform === 'linkedin'
+        ? metric.scope === 'media' ? 'media' : 'account'
     : metric.scope === 'media' ? 'media' : 'account';
   return {
     label: metric.metricName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
@@ -143,6 +162,9 @@ export function formatDate(value: string): string {
 
 export function formatMarketingValue(value: number, unit?: string): string {
   const formatted = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
+  if (unit === 'ratio') {
+    return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value * 100)}%`;
+  }
   if (unit === 'seconds') {
     const seconds = Math.max(0, Math.round(value));
     const minutes = Math.floor(seconds / 60);

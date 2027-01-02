@@ -112,18 +112,26 @@ export default function PrivacyPolicyPage() {
 
       <h2>4. Social accounts and third-party platforms</h2>
       <p>
-        An authorised workspace user may connect Instagram, Facebook, YouTube or TikTok through
-        that provider&apos;s authorisation process. TMTR20 does not ask users to provide their
-        social-platform passwords. The provider may share account identifiers, profile or channel
-        information, and available statistics or media metrics according to the permissions granted
-        and the provider&apos;s APIs.
+        An authorised workspace user may connect Instagram, Facebook, YouTube, TikTok or LinkedIn
+        through that provider&apos;s authorisation process. TMTR20 does not ask users to provide
+        their social-platform passwords. The provider may share account identifiers, profile or
+        channel information, and available statistics or media metrics according to the
+        permissions granted and the provider&apos;s APIs. For LinkedIn, available data depends on
+        the products and permissions LinkedIn has approved for the TMTR20 app. TMTR20 stores
+        the connected member&apos;s returned name and profile photo, organization page identifiers
+        and returned metrics, but does not store LinkedIn post text. The LinkedIn connection action
+        tells the member about storing their name and photo before authorization.
       </p>
       <p>
         Social access and refresh tokens are stored by the backend in encrypted form using
         AES-256-GCM. They are not included in the social connection information returned to the
-        frontend. Disconnecting an account removes its stored credentials; historical metric
-        snapshots may remain. You can also revoke TMTR20&apos;s access from the relevant provider.
-        The provider independently controls its services, data and privacy practices.
+        frontend. Disconnecting a social account removes its stored credentials; historical
+        metric snapshots for providers other than LinkedIn may remain. You can revoke TMTR20&apos;s
+        access from the relevant provider.
+        LinkedIn disconnection removes TMTR20&apos;s locally stored credentials, profile details,
+        organization metadata and metric snapshots; TMTR20 does not call a LinkedIn token-revocation
+        endpoint, so access can also be revoked in LinkedIn account settings. The provider
+        independently controls its services, data and privacy practices.
       </p>
 
       <h2>5. How information is used</h2>
@@ -166,8 +174,8 @@ export default function PrivacyPolicyPage() {
           invitations and reports.
         </li>
         <li>
-          Google, Meta and TikTok, when a user authorises a YouTube, Instagram, Facebook or TikTok
-          connection and TMTR20 makes permitted API requests.
+          Google, Meta, TikTok and LinkedIn, when a user authorises a connection and TMTR20 makes
+          permitted API requests.
         </li>
         <li>
           An S3-compatible object-storage service, if screenshot storage is enabled for the
@@ -194,9 +202,15 @@ export default function PrivacyPolicyPage() {
         Security-related records have configured expirations, including password-recovery records
         after 30 minutes and refresh-token records after seven days. The current implementation
         does not establish a fixed automatic retention period for website event and session records
-        or social metric snapshots. Archiving a website does not delete its analytics records, and
-        disconnecting a social account removes its credentials but does not necessarily remove
-        historical metrics. There is no self-service account-deletion flow in the application.
+        or non-LinkedIn social metric snapshots. LinkedIn organization names and vanity names are
+        cached for no more than 30 days; organization reporting metrics are retained for up to one
+        year; and LinkedIn member analytics snapshots are retained for up to 48 hours. These
+        LinkedIn periods follow the most restrictive applicable storage periods identified in the
+        LinkedIn Developer documentation. Disconnecting LinkedIn deletes its local profile details,
+        organization records and metric snapshots. Disconnecting other social accounts removes
+        credentials but does not necessarily remove historical metrics. Archiving a website does
+        not delete its analytics records. There is no self-service account-deletion flow in the
+        application.
       </p>
       <p>
         To ask about access, correction or deletion of platform information, contact

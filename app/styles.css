@@ -2554,6 +2554,12 @@ input:focus, select:focus {
   font-size: 0.8rem;
   font-weight: var(--font-weight-semibold);
 }
+.marketing-data-section h5.marketing-subheading {
+  margin: 0;
+  color: var(--color-text-strong);
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-semibold);
+}
 .marketing-data-note {
   margin: 0;
 }

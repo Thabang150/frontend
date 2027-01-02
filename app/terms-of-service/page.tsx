@@ -18,7 +18,7 @@ export default function TermsOfServicePage() {
       <p>
         TMTR20-OS provides account and workspace management, website tracking and analytics,
         website page discovery, reporting, and optional connections for viewing metrics made
-        available by Instagram, Facebook, YouTube and TikTok. Features may change over time.
+        available by Instagram, Facebook, YouTube, TikTok and LinkedIn. Features may change over time.
         Connecting social accounts does not make TMTR20 a publisher or agent for those accounts.
       </p>
 
@@ -105,8 +105,9 @@ export default function TermsOfServicePage() {
       <p>
         You may stop using the service and disconnect integrations at any time. Workspace owners
         and administrators can manage membership and archive websites through available controls.
-        Archiving a website or disconnecting an integration does not itself erase historical
-        analytics or metric snapshots. Contact{' '}
+        Archiving a website does not itself erase its analytics. Disconnecting LinkedIn deletes its
+        locally stored profile details, organization records and metric snapshots; historical
+        snapshots for other social providers may remain. Contact{' '}
         <a href="mailto:thabang@tmtr20.com">thabang@tmtr20.com</a> for account or data requests.
       </p>
       <p>

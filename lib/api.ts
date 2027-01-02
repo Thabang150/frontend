@@ -64,7 +64,7 @@ export type BusinessWorkspaceRecord = {
 
 export type SocialConnectionRecord = {
   _id: string;
-  platform: 'instagram' | 'youtube' | 'facebook' | 'tiktok';
+  platform: 'instagram' | 'youtube' | 'facebook' | 'tiktok' | 'linkedin';
   platformAccountId: string;
   accountName?: string;
   username?: string;
@@ -100,6 +100,7 @@ export type SocialMetricRecord = {
 export type SocialMediaItemRecord = {
   _id: string;
   platformMediaId: string;
+  organizationUrn?: string;
   publishedAt?: string;
   title?: string;
   description?: string;
@@ -108,6 +109,17 @@ export type SocialMediaItemRecord = {
   coverImageUrl?: string;
   durationSeconds?: number;
   lastObservedAt: string;
+};
+
+export type LinkedInOrganizationRecord = {
+  _id: string;
+  organizationId: string;
+  organizationUrn: string;
+  name: string;
+  vanityName?: string;
+  isAccessible: boolean;
+  lastDiscoveredAt: string;
+  lastSyncedAt?: string;
 };
 
 export type WorkspaceMemberRecord = {
@@ -931,6 +943,13 @@ export function initiateTikTokConnection(workspaceId: string) {
   );
 }
 
+export function initiateLinkedInConnection(workspaceId: string) {
+  return apiRequest<{ authorizationUrl: string }>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/linkedin/authorize`,
+    { method: 'POST' },
+  );
+}
+
 export function syncInstagramConnection(workspaceId: string, connectionId: string) {
   return syncSocialConnection(workspaceId, connectionId);
 }
@@ -955,6 +974,12 @@ export function getSocialConnectionMetrics(workspaceId: string, connectionId: st
 export function getSocialConnectionMediaItems(workspaceId: string, connectionId: string) {
   return apiRequest<SocialMediaItemRecord[]>(
     `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/media`,
+  );
+}
+
+export function getLinkedInConnectionOrganizations(workspaceId: string, connectionId: string) {
+  return apiRequest<LinkedInOrganizationRecord[]>(
+    `/social/workspaces/${encodeURIComponent(workspaceId)}/social/connections/${encodeURIComponent(connectionId)}/linkedin-organizations`,
   );
 }
 

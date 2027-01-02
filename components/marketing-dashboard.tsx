@@ -8,11 +8,13 @@ import { useDashboard } from './dashboard-context';
 import {
   getSocialConnectionMetrics,
   getSocialConnectionMediaItems,
+  getLinkedInConnectionOrganizations,
   getWorkspaceSocialConnections,
   syncSocialConnection,
   type SocialConnectionRecord,
   type SocialMediaItemRecord,
   type SocialMetricRecord,
+  type LinkedInOrganizationRecord,
 } from '../lib/api';
 import {
   describeMetric,
@@ -31,8 +33,10 @@ type WorkspaceMarketingData = {
   connections: SocialConnectionRecord[];
   metricsByConnection: Record<string, SocialMetricRecord[]>;
   mediaByConnection: Record<string, SocialMediaItemRecord[]>;
+  linkedinOrganizationsByConnection: Record<string, LinkedInOrganizationRecord[]>;
   metricErrors: Record<string, string>;
   mediaErrors: Record<string, string>;
+  linkedinOrganizationErrors: Record<string, string>;
   error: string | null;
 };
 
@@ -42,22 +46,24 @@ const emptyWorkspaceData = (workspaceId: string | null, status: WorkspaceMarketi
   connections: [],
   metricsByConnection: {},
   mediaByConnection: {},
+  linkedinOrganizationsByConnection: {},
   metricErrors: {},
   mediaErrors: {},
+  linkedinOrganizationErrors: {},
   error: null,
 });
 
 async function fetchWorkspaceMarketingData(workspaceId: string) {
   const connections = await getWorkspaceSocialConnections(workspaceId);
   const results = await Promise.all(connections.map(async (connection) => {
-    const [metricResult, mediaResult] = await Promise.all([
+    const [metricResult, mediaResult, organizationResult] = await Promise.all([
       getSocialConnectionMetrics(workspaceId, connection._id)
         .then((metrics) => ({ metrics, error: null }))
         .catch((cause) => ({
           metrics: [] as SocialMetricRecord[],
           error: cause instanceof Error ? cause.message : 'Metrics could not be retrieved.',
         })),
-      connection.platform === 'tiktok'
+      connection.platform === 'tiktok' || connection.platform === 'linkedin'
         ? getSocialConnectionMediaItems(workspaceId, connection._id)
           .then((items) => ({ items, error: null }))
           .catch((cause) => ({
@@ -65,6 +71,14 @@ async function fetchWorkspaceMarketingData(workspaceId: string) {
             error: cause instanceof Error ? cause.message : 'TikTok videos could not be retrieved.',
           }))
         : Promise.resolve({ items: [] as SocialMediaItemRecord[], error: null }),
+      connection.platform === 'linkedin'
+        ? getLinkedInConnectionOrganizations(workspaceId, connection._id)
+          .then((organizations) => ({ organizations, error: null }))
+          .catch((cause) => ({
+            organizations: [] as LinkedInOrganizationRecord[],
+            error: cause instanceof Error ? cause.message : 'LinkedIn organization pages could not be retrieved.',
+          }))
+        : Promise.resolve({ organizations: [] as LinkedInOrganizationRecord[], error: null }),
     ]);
     return {
       connectionId: connection._id,
@@ -72,29 +86,38 @@ async function fetchWorkspaceMarketingData(workspaceId: string) {
       metricError: metricResult.error,
       mediaItems: mediaResult.items,
       mediaError: mediaResult.error,
+      linkedinOrganizations: organizationResult.organizations,
+      linkedinOrganizationError: organizationResult.error,
     };
   }));
   return {
     connections,
     metricsByConnection: Object.fromEntries(results.map((result) => [result.connectionId, result.metrics])),
     mediaByConnection: Object.fromEntries(results.map((result) => [result.connectionId, result.mediaItems])),
+    linkedinOrganizationsByConnection: Object.fromEntries(
+      results.map((result) => [result.connectionId, result.linkedinOrganizations]),
+    ),
     metricErrors: Object.fromEntries(
       results.filter((result) => result.metricError).map((result) => [result.connectionId, result.metricError!]),
     ),
     mediaErrors: Object.fromEntries(
       results.filter((result) => result.mediaError).map((result) => [result.connectionId, result.mediaError!]),
     ),
+    linkedinOrganizationErrors: Object.fromEntries(
+      results.filter((result) => result.linkedinOrganizationError)
+        .map((result) => [result.connectionId, result.linkedinOrganizationError!]),
+    ),
   };
 }
 
-function connectionStatusLabel(status: SocialConnectionRecord['status']) {
-  switch (status) {
+function connectionStatusLabel(connection: SocialConnectionRecord) {
+  switch (connection.status) {
     case 'CONNECTED':
       return 'Connected';
     case 'REAUTH_REQUIRED':
       return 'Reauthorization required';
     case 'DISCONNECTED':
-      return 'Disconnected · historical data';
+      return connection.platform === 'linkedin' ? 'Disconnected' : 'Disconnected · historical data';
     default:
       return 'Connection error';
   }
@@ -647,6 +670,219 @@ function InstagramInsights({ metrics }: { metrics: SocialMetricRecord[] }) {
   );
 }
 
+function LinkedInInsights({
+  connection,
+  metrics,
+  mediaItems,
+  organizations,
+  from,
+  to,
+  metricError,
+  mediaError,
+  organizationError,
+}: {
+  connection: SocialConnectionRecord;
+  metrics: SocialMetricRecord[];
+  mediaItems: SocialMediaItemRecord[];
+  organizations: LinkedInOrganizationRecord[];
+  from: string;
+  to: string;
+  metricError?: string;
+  mediaError?: string;
+  organizationError?: string;
+}) {
+  const permissions = new Set(connection.grantedPermissions);
+  const memberMetrics = metrics.filter((metric) =>
+    metric.scope === 'account' && metric.scopeId === connection.platformAccountId,
+  );
+  const followerHistory = filterMetricsByDate(
+    memberMetrics.filter((metric) => metric.metricName === 'followers'),
+    from,
+    to,
+  );
+  const latestMemberFollowers = latestMetricsByKey(
+    memberMetrics.filter((metric) => metric.metricName === 'followers'),
+    (metric) => metric.metricName,
+  );
+  const memberPostDaily = filterMetricsByDate(
+    memberMetrics.filter((metric) => metric.providerMetricIdentifier.startsWith('linkedin_memberCreatorPostAnalytics.')),
+    from,
+    to,
+  );
+  const memberPostTotals = [...new Set(memberPostDaily.map((metric) => metric.metricName))]
+    .map((metricName) => {
+      const values = memberPostDaily.filter((metric) => metric.metricName === metricName);
+      const total = values.reduce((sum, metric) => sum + metric.metricValue, 0);
+      return { ...values[0], metricValue: total };
+    });
+  const observationMetrics = latestMetricsByKey(
+    metrics.filter((metric) =>
+      metric.scope === 'account' && metric.providerMetricIdentifier === 'linkedin_networkSizes.firstDegreeSize',
+    ),
+    (metric) => `${metric.scopeId}:${metric.metricName}`,
+  );
+  const orgRows = (organization: LinkedInOrganizationRecord) => metrics.filter((metric) =>
+    metric.scope === 'account' && metric.scopeId === organization.organizationUrn,
+  );
+  const mediaRows = latestMetricsByKey(
+    metrics.filter((metric) =>
+      metric.scope === 'media' && metric.providerMetricIdentifier.startsWith('linkedin_organization_post.'),
+    ),
+    (metric) => `${metric.scopeId}:${metric.metricName}`,
+  );
+  const mediaById = new Map(mediaItems.map((item) => [item.platformMediaId, item]));
+
+  return (
+    <>
+      {metricError && <p className="inventory-error" role="alert">LinkedIn metrics could not be retrieved: {metricError}</p>}
+      {organizationError && <p className="inventory-error" role="alert">LinkedIn organization pages could not be retrieved: {organizationError}</p>}
+      {mediaError && <p className="inventory-error" role="alert">LinkedIn posts could not be retrieved: {mediaError}</p>}
+      <section className="marketing-data-section">
+        <h4>Member profile analytics</h4>
+        {permissions.has('r_member_profileAnalytics') ? (
+          <>
+            {latestMemberFollowers.length ? (
+              <div className="marketing-metrics-grid">
+                {latestMemberFollowers.map((metric) => (
+                  <MetricCard
+                    key={metric._id}
+                    metric={metric}
+                    label="Member followers"
+                    note={`Captured ${new Date(metric.capturedAt).toLocaleDateString()}`}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="marketing-unavailable">LinkedIn has not returned member follower data for this account.</p>
+            )}
+            {followerHistory.length > 0 && (
+              <TrendChart
+                title="Member follower count"
+                points={followerHistory.map((metric) => ({
+                  date: metric.periodStart!.slice(0, 10),
+                  value: metric.metricValue,
+                }))}
+              />
+            )}
+            <p className="marketing-data-note">Profile views and search appearances are not shown because this integration does not currently call verified endpoints for those measures.</p>
+          </>
+        ) : (
+          <p className="marketing-unavailable">Member profile analytics require LinkedIn Community Management approval and r_member_profileAnalytics.</p>
+        )}
+      </section>
+
+      <section className="marketing-data-section">
+        <h4>Member post analytics</h4>
+        {permissions.has('r_member_postAnalytics') ? (
+          memberPostTotals.length ? (
+            <>
+              <p className="marketing-data-note">Aggregated member post results returned for {formatDate(from)} – {formatDate(to)}. Individual member posts are not accessed.</p>
+              <div className="marketing-metrics-grid">
+                {memberPostTotals.map((metric) => (
+                  <MetricCard key={metric.metricName} metric={metric} label={describeMetric('linkedin', metric).label} />
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="marketing-unavailable">LinkedIn has not returned member post metrics for the selected period.</p>
+          )
+        ) : (
+          <p className="marketing-unavailable">Member post analytics require LinkedIn Community Management approval and r_member_postAnalytics.</p>
+        )}
+      </section>
+
+      <section className="marketing-data-section">
+        <h4>Organization page analytics</h4>
+        {!permissions.has('rw_organization_admin') ? (
+          <p className="marketing-unavailable">Organization discovery and page reporting require approved Community Management access and rw_organization_admin.</p>
+        ) : organizations.length === 0 ? (
+          <p className="marketing-unavailable">LinkedIn did not return any administrator-managed organization pages for this member.</p>
+        ) : (
+          <>
+            <p className="marketing-data-note">Daily values are limited to the selected date range. Current follower observations are shown separately; sponsored activity is not included in LinkedIn organization share statistics.</p>
+            {organizations.map((organization) => {
+              const pageRows = orgRows(organization);
+              const datedRows = filterMetricsByDate(
+                pageRows.filter((metric) => metric.granularity !== 'cumulative_observation'),
+                from,
+                to,
+              );
+              const dailyTotals = [...new Set(datedRows.map((metric) => metric.metricName))]
+                .map((metricName) => {
+                  const values = datedRows.filter((metric) => metric.metricName === metricName);
+                  const presentation = describeMetric('linkedin', values[0]);
+                  const total = presentation.aggregation === 'sum'
+                    ? values.reduce((sum, metric) => sum + metric.metricValue, 0)
+                    : values.sort((left, right) => Date.parse(right.capturedAt) - Date.parse(left.capturedAt))[0].metricValue;
+                  return { ...values[0], metricValue: total };
+                });
+              const pageFollower = observationMetrics.find((metric) => metric.scopeId === organization.organizationUrn);
+              return (
+                <div className="marketing-data-section" key={organization._id}>
+                  <h5 className="marketing-subheading">
+                    {organization.name}
+                    {!organization.isAccessible && ' · access no longer available'}
+                  </h5>
+                  {pageFollower && (
+                    <MetricCard
+                      metric={pageFollower}
+                      label="Organization followers"
+                      note={`Captured ${new Date(pageFollower.capturedAt).toLocaleDateString()}`}
+                    />
+                  )}
+                  {dailyTotals.length ? (
+                    <div className="marketing-metrics-grid">
+                      {dailyTotals.map((metric) => (
+                        <MetricCard
+                          key={`${organization.organizationUrn}:${metric.metricName}`}
+                          metric={metric}
+                          label={describeMetric('linkedin', metric).label}
+                          note={describeMetric('linkedin', metric).aggregation === 'sum' ? `Selected dates · ${formatDate(from)} – ${formatDate(to)}` : undefined}
+                        />
+                      ))}
+                    </div>
+                  ) : !pageFollower ? (
+                    <p className="marketing-unavailable">No organization metrics have been returned for this page and period.</p>
+                  ) : null}
+                  {mediaRows.some((metric) =>
+                    mediaById.get(metric.scopeId)?.organizationUrn === organization.organizationUrn,
+                  ) && (
+                    <div className="marketing-media-list">
+                      {[...new Set(mediaRows
+                        .filter((metric) => mediaById.get(metric.scopeId)?.organizationUrn === organization.organizationUrn)
+                        .map((metric) => metric.scopeId))]
+                        .slice(0, 6)
+                        .map((postId) => {
+                          const post = mediaById.get(postId)!;
+                          const postMetrics = mediaRows.filter((metric) => metric.scopeId === postId);
+                          return (
+                            <div className="marketing-media-row" key={postId}>
+                              <strong>Post · {postId.slice(-8)}{post.publishedAt ? ` · ${new Date(post.publishedAt).toLocaleDateString()}` : ''}</strong>
+                              <div className="marketing-media-metrics">
+                                {postMetrics.map((metric) => (
+                                  <span key={metric._id}>
+                                    {describeMetric('linkedin', metric).label}: {formatMarketingValue(metric.metricValue, metric.metricUnit)}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+        {permissions.has('rw_organization_admin') && !permissions.has('r_organization_social') && (
+          <p className="marketing-data-note">Organization post discovery requires r_organization_social; no post-level data is shown without it.</p>
+        )}
+      </section>
+    </>
+  );
+}
+
 export function MarketingDashboard() {
   const {
     selectedWorkspace,
@@ -804,7 +1040,7 @@ export function MarketingDashboard() {
       ) : data.connections.length === 0 ? (
         <div className="marketing-empty-state">
           <h3>No social accounts connected</h3>
-          <p>Connect Instagram, YouTube, or a Facebook Page to start viewing workspace marketing performance.</p>
+          <p>Connect a supported social account to start viewing workspace marketing performance.</p>
           <Link className="primary-button" href="/settings/marketing-integrations">Connect a marketing account</Link>
         </div>
       ) : (
@@ -822,12 +1058,14 @@ export function MarketingDashboard() {
             const metricError = data.metricErrors[connection._id];
             const mediaItems = data.mediaByConnection[connection._id] ?? [];
             const mediaError = data.mediaErrors[connection._id];
+            const linkedinOrganizations = data.linkedinOrganizationsByConnection[connection._id] ?? [];
+            const linkedinOrganizationError = data.linkedinOrganizationErrors[connection._id];
             const isBusy = busyConnectionId === `${workspaceId}:${connection._id}`;
             const providerName = platform === 'youtube'
               ? 'YouTube'
               : platform === 'facebook'
                 ? 'Facebook Page'
-                : platform === 'tiktok' ? 'TikTok' : 'Instagram';
+                : platform === 'tiktok' ? 'TikTok' : platform === 'linkedin' ? 'LinkedIn' : 'Instagram';
             const datedInstagramSnapshots = metrics.some((metric) => metric.scope === 'account' && Boolean(metric.periodStart));
             const currentPublicMetrics = latestMetricsByKey(
               metrics.filter((metric) =>
@@ -849,7 +1087,7 @@ export function MarketingDashboard() {
                       <p className="eyebrow">{providerName}</p>
                       <h3>{connection.accountName || connection.username || `${providerName} account`}</h3>
                       <span className={`marketing-status marketing-status-${connection.status.toLowerCase()}`}>
-                        {connectionStatusLabel(connection.status)}
+                        {connectionStatusLabel(connection)}
                       </span>
                     </div>
                   </div>
@@ -896,7 +1134,19 @@ export function MarketingDashboard() {
                     )}
                   </div>
                 )}
-                {platform === 'tiktok' ? (
+                {platform === 'linkedin' ? (
+                  <LinkedInInsights
+                    connection={connection}
+                    metrics={metrics}
+                    mediaItems={mediaItems}
+                    organizations={linkedinOrganizations}
+                    from={dateRange.from}
+                    to={dateRange.to}
+                    metricError={metricError}
+                    mediaError={mediaError}
+                    organizationError={linkedinOrganizationError}
+                  />
+                ) : platform === 'tiktok' ? (
                   <TikTokInsights
                     metrics={metrics}
                     mediaItems={mediaItems}
